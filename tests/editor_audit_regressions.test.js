@@ -70,7 +70,7 @@ test("late project A load cannot overwrite project B session",async()=>{
   const fs=require('node:fs'),vm=require('node:vm');
   const source=fs.readFileSync(require.resolve('../web/editor.js'),'utf8');
   const code=source.slice(source.indexOf('  let projectEpoch = 0;'),source.indexOf('  async function loadProjects()'));
-  const requests=[],adopted=[],errors=[];
+  const requests=[],adopted=[],errors=[],agentContexts=[];
   const state={projectId:'',projects:[],operationQueue:null};
   const elements=new Map();
   const context={state,URL,localStorage:{getItem:()=>null},window:{location:{href:'http://localhost/editor'},addEventListener(){}},history:{replaceState:()=>{}},
@@ -80,7 +80,8 @@ test("late project A load cannot overwrite project B session",async()=>{
     projectPath:(suffix='')=>`/api/projects/${state.projectId}${suffix}`,
     api:path=>new Promise(resolve=>requests.push({path,resolve})),
     ordinaryError:value=>errors.push(value),
-    setRevision:revision=>{state.revision=revision;adopted.push(revision.revision_id);},
+    agentWindow:{contextChanged(){agentContexts.push({projectId:state.projectId,revisionId:state.revision?.revision_id||null});}},
+    setRevision:revision=>{state.revision=revision;adopted.push(revision.revision_id);context.agentWindow.contextChanged();},
     refreshEditorAiTask:async()=>null,
     refreshTranslationTask:async()=>null,
     loadRevisionHistory:async()=>{},
@@ -91,9 +92,12 @@ test("late project A load cannot overwrite project B session",async()=>{
   const b=context.loadProject('B');
   const resolve=id=>requests.filter(item=>item.path.startsWith(`/api/projects/${id}`)).forEach(item=>item.resolve({revision_id:id,document:{changes:[],cues:[]}}));
   resolve('B');await b;
+  assert.deepEqual(agentContexts,[{projectId:'A',revisionId:null},{projectId:'B',revisionId:null},{projectId:'B',revisionId:'B'}]);
+  const contextsAfterB=agentContexts.slice();
   resolve('A');await a;
   assert.equal(state.projectId,'B');
   assert.equal(state.revision.revision_id,'B');
   assert.deepEqual(adopted,['B']);
+  assert.deepEqual(agentContexts,contextsAfterB,'late A must not notify or replace the current Agent context');
   assert.equal(errors.filter(Boolean).length,0);
 });

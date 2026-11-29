@@ -45,6 +45,8 @@ jobs:
           Expand-Archive -LiteralPath $archive -DestinationPath (Join-Path $PWD 'runtime') -Force
       - name: Install release dependencies
         run: python -m pip install -r requirements-release.txt
+      - name: Build embedded Agent runtime
+        uses: ./.github/actions/build-agent-runtime
       - name: Prepare transparent portable runtime
         shell: pwsh
         run: |

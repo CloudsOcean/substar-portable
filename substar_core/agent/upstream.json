@@ -1,0 +1,11 @@
+{
+  "schema_version": "substar.agent-upstream.v1",
+  "repository": "https://github.com/deepseek-ai/deepseek-harness.git",
+  "commit": "841f76d3c51966375ebed9b25512ebce4ac02079",
+  "repository_version": "0.2.3-alpha.3",
+  "python_version": "0.2.3a3",
+  "node_version": "24.22.3",
+  "pnpm_version": "11.28.5",
+  "uv_version": "0.11.23",
+  "profile": "sdk-minimal"
+}

@@ -1,4 +1,7 @@
 flowchart LR
+  subgraph layer_adapter["adapter"]
+    embedded_agent_tools["Project-bound MCP business tool bridge"]
+  end
   subgraph layer_api["api"]
     composition_root["FastAPI composition root and project-creation facade"]
     editor_api["Editor HTTP API"]
@@ -8,6 +11,7 @@ flowchart LR
     creation_graph["Subtitle creation task graph"]
     creation_projection["Project creation read-model projection"]
     editor_application["Editor application and repository ports"]
+    embedded_agent_service["Embedded Agent conversation and lifecycle service"]
     model_stage_scheduler["Prompt registry and per-stage model scheduler"]
     settings_service["Configuration and edition service"]
   end
@@ -44,6 +48,7 @@ flowchart LR
   end
   subgraph layer_frontend["frontend"]
     editor_ui["Editor browser application"]
+    embedded_agent_ui["Floating editor Agent conversation and review cards"]
     web_shell["Static web routes, theme and personalization"]
   end
   subgraph layer_frontend_connector["frontend_connector"]
@@ -57,6 +62,7 @@ flowchart LR
     transcription_handler["Transcription task handler"]
   end
   subgraph layer_infrastructure["infrastructure"]
+    embedded_agent_runtime["Pinned native DeepSeek Harness adapter"]
     shared_security_utilities["Shared filesystem, security and canonicalization utilities"]
   end
   subgraph layer_model_orchestration["model_orchestration"]
@@ -100,6 +106,7 @@ flowchart LR
   composition_root --> editor_api
   composition_root --> credential_store
   composition_root --> model_stage_scheduler
+  composition_root --> embedded_agent_service
   creation_graph --> task_service
   runtime_api --> task_service
   runtime_api --> handler_registry
@@ -153,6 +160,7 @@ flowchart LR
   calibration_service --> model_stage_scheduler
   calibration_service --> project_store
   editor_ui --> editor_api
+  editor_ui --> embedded_agent_ui
   editor_api_client --> editor_api
   editor_api_client --> composition_root
   editor_application --> editor_domain
@@ -187,3 +195,12 @@ flowchart LR
   packaging --> transcription_worker
   packaging --> segmentation_worker
   packaging --> translation_service
+  packaging --> embedded_agent_runtime
+  embedded_agent_service --> embedded_agent_runtime
+  embedded_agent_service --> editor_api
+  embedded_agent_service --> settings_service
+  embedded_agent_runtime --> embedded_agent_tools
+  embedded_agent_tools --> editor_api
+  embedded_agent_tools --> task_service
+  embedded_agent_ui --> embedded_agent_service
+  embedded_agent_ui --> editor_ui

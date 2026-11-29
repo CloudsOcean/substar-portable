@@ -114,6 +114,10 @@ try {
     & $BundlePython (Join-Path $BundleRoot 'scripts\verify_runtime_entries.py')
     if ($LASTEXITCODE -ne 0) { throw 'Packaged runtime entry smoke test failed.' }
 
+    Copy-RequiredFile 'scripts\verify_agent_runtime.py'
+    & $BundlePython (Join-Path $BundleRoot 'scripts\verify_agent_runtime.py')
+    if ($LASTEXITCODE -ne 0) { throw 'Packaged DeepSeek Harness Agent runtime smoke test failed.' }
+
     foreach ($cache in Get-ChildItem -LiteralPath $BundleRoot -Directory -Recurse -Force | Where-Object { $_.Name -eq '__pycache__' }) {
         Remove-Item -LiteralPath $cache.FullName -Recurse -Force
     }
@@ -207,12 +211,14 @@ try {
         generated_at = [DateTimeOffset]::Now.ToString('o')
         python = (& $BundlePython -c 'import sys;print(sys.version.split()[0])')
         dependencies = $installed
+        agent_upstream = (Get-Content -LiteralPath (Join-Path $RepoRoot 'substar_core\agent\upstream.json') -Raw | ConvertFrom-Json)
         e2e_project_id = $E2EProjectId
         production_hashes = $hashes
         launcher_sha256 = (Get-FileHash -LiteralPath $launcherExe -Algorithm SHA256).Hash.ToLowerInvariant()
         gates = [ordered]@{
             system_map = 'passed'; unit_tests = if ($SkipTests) { 'skipped' } else { 'passed' }
             launcher_smoke = 'passed'; segmentation_material_contract = 'passed'
+            embedded_agent_runtime = 'passed'
             no_user_data = 'passed'; production_source_equivalence = 'passed'
             unicode_space_path = 'passed'
             real_video_e2e = if ($E2EProjectId) { 'passed' } else { 'not_run' }

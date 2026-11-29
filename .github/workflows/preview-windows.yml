@@ -44,6 +44,8 @@ jobs:
           "SUBSTAR_FFMPEG_DIR=$($ffmpeg.Directory.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Install release dependencies
         run: python -m pip install -r requirements-release.txt
+      - name: Build embedded Agent runtime
+        uses: ./.github/actions/build-agent-runtime
       - name: Prepare transparent portable runtime
         shell: pwsh
         run: |

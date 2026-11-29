@@ -26,6 +26,7 @@
   <link rel="stylesheet" href="/assets/editor_workspace_actions.css?v=20261126-shortcuts">
   <link rel="stylesheet" href="/assets/editor_tool_entries.css?v=20261126-punctuation-toggle-row">
   <link rel="stylesheet" href="/assets/editor_waveform_settings.css?v=20261025-settings-fix-1">
+  <link rel="stylesheet" href="/assets/agent_window.css?v=20261128-harness-1">
 </head>
 <body class="editor-shell">
   <div class="editor-command-bar">
@@ -62,6 +63,7 @@
     </div>
     <div class="command-center-zone">
       <button id="detectSpeakers" type="button" disabled>说话人设置</button>
+      <button id="openAgentWindow" type="button" aria-expanded="false">Agent</button>
     </div>
     <div class="command-actions command-right-zone" inert>
       <details id="exportMenu" class="editor-command-menu export-menu disabled">
@@ -495,6 +497,9 @@
   <script src="/assets/editor_target_units.js?v=20261118-agent-2"></script>
   <script src="/assets/editor_cue_link.js?v=20261120-navigation-baseline"></script>
   <script src="/assets/editor_agent_status.js?v=20261118-sync-only-1"></script>
+  <script src="/assets/agent_client.js?v=20261128-harness-1"></script>
+  <script src="/assets/agent_cards.js?v=20261128-harness-1"></script>
+  <script src="/assets/agent_window.js?v=20261128-harness-1"></script>
   <script src="/assets/editor_document.js?v=20261118-agent-2"></script>
   <script src="/assets/editor_document_store.js?v=20261118-agent-2"></script>
   <script src="/assets/editor_operation_queue.js?v=20261120-inline-speakers"></script>
@@ -513,6 +518,6 @@
   <script src="/assets/editor_ass_panel.js?v=20261126-preview-track-swap"></script>
   <script src="/assets/translation_layout.js?v=20261026-review-composer-5"></script>
   <script src="/assets/editor_thumbnails.js?v=20261120-waveform-settings-cleanup"></script>
-  <script type="module" src="/assets/editor_maw_boot.js?v=20261126-stable-cue-follow-punctuation-tail"></script>
+  <script type="module" src="/assets/editor_maw_boot.js?v=20261128-agent-window"></script>
 </body>
 </html>

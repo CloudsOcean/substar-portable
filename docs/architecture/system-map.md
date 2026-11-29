@@ -19,6 +19,9 @@ A canonical contract change is incomplete until all of these are checked: `produ
 
 ```mermaid
 flowchart LR
+  subgraph layer_adapter["adapter"]
+    embedded_agent_tools["Project-bound MCP business tool bridge"]
+  end
   subgraph layer_api["api"]
     composition_root["FastAPI composition root and project-creation facade"]
     editor_api["Editor HTTP API"]
@@ -28,6 +31,7 @@ flowchart LR
     creation_graph["Subtitle creation task graph"]
     creation_projection["Project creation read-model projection"]
     editor_application["Editor application and repository ports"]
+    embedded_agent_service["Embedded Agent conversation and lifecycle service"]
     model_stage_scheduler["Prompt registry and per-stage model scheduler"]
     settings_service["Configuration and edition service"]
   end
@@ -64,6 +68,7 @@ flowchart LR
   end
   subgraph layer_frontend["frontend"]
     editor_ui["Editor browser application"]
+    embedded_agent_ui["Floating editor Agent conversation and review cards"]
     web_shell["Static web routes, theme and personalization"]
   end
   subgraph layer_frontend_connector["frontend_connector"]
@@ -77,6 +82,7 @@ flowchart LR
     transcription_handler["Transcription task handler"]
   end
   subgraph layer_infrastructure["infrastructure"]
+    embedded_agent_runtime["Pinned native DeepSeek Harness adapter"]
     shared_security_utilities["Shared filesystem, security and canonicalization utilities"]
   end
   subgraph layer_model_orchestration["model_orchestration"]
@@ -120,6 +126,7 @@ flowchart LR
   composition_root --> editor_api
   composition_root --> credential_store
   composition_root --> model_stage_scheduler
+  composition_root --> embedded_agent_service
   creation_graph --> task_service
   runtime_api --> task_service
   runtime_api --> handler_registry
@@ -173,6 +180,7 @@ flowchart LR
   calibration_service --> model_stage_scheduler
   calibration_service --> project_store
   editor_ui --> editor_api
+  editor_ui --> embedded_agent_ui
   editor_api_client --> editor_api
   editor_api_client --> composition_root
   editor_application --> editor_domain
@@ -207,6 +215,15 @@ flowchart LR
   packaging --> transcription_worker
   packaging --> segmentation_worker
   packaging --> translation_service
+  packaging --> embedded_agent_runtime
+  embedded_agent_service --> embedded_agent_runtime
+  embedded_agent_service --> editor_api
+  embedded_agent_service --> settings_service
+  embedded_agent_runtime --> embedded_agent_tools
+  embedded_agent_tools --> editor_api
+  embedded_agent_tools --> task_service
+  embedded_agent_ui --> embedded_agent_service
+  embedded_agent_ui --> editor_ui
 ```
 
 ## Module index
@@ -214,7 +231,7 @@ flowchart LR
 | Module | Layer | Responsibility | Code | Inputs | Outputs | Calls |
 |---|---|---|---|---|---|---|
 | `split_ui` | `frontend_connector` | Collect media, source-language-aware normal/reference-script segmentation settings and frozen break symbols, create projects, and project durable task progress. | `web/split.js`<br>`web/subtitle_input.js`<br>`web/asr_assist.js`<br>`web/glossary_injection.js`<br>`web/ai_progress_summary.js`<br>`web/split-refinements.js`<br>`web/split-concepts/concepts.js`<br>`web/split-concepts/dark-glass.js`<br>`web/split-concepts/paper-dark.js` | `project_creation_projection` | `project_creation_request` | `composition_root`<br>`editor_api` |
-| `composition_root` | `api` | Own process startup, router composition, uploads, stable project identity, prompt-component HTTP boundaries and the project-creation facade. | `app.py`<br>`substar_core/asr_assist.py` | `project_creation_request`<br>`task_record`<br>`editor_revision`<br>`credential_reference`<br>`production_prompt_component` | `project_creation_projection`<br>`transcription_request`<br>`segmentation_request`<br>`production_prompt_component` | `creation_graph`<br>`creation_projection`<br>`runtime_api`<br>`editor_api`<br>`credential_store`<br>`model_stage_scheduler` |
+| `composition_root` | `api` | Own process startup, router composition, uploads, stable project identity, prompt-component HTTP boundaries and the project-creation facade. Mount the embedded Agent router and coordinate its startup, shutdown and update reservation with the application lifecycle. | `app.py`<br>`substar_core/asr_assist.py` | `project_creation_request`<br>`task_record`<br>`editor_revision`<br>`credential_reference`<br>`production_prompt_component` | `project_creation_projection`<br>`transcription_request`<br>`segmentation_request`<br>`production_prompt_component` | `creation_graph`<br>`creation_projection`<br>`runtime_api`<br>`editor_api`<br>`credential_store`<br>`model_stage_scheduler`<br>`embedded_agent_service` |
 | `creation_graph` | `application` | Freeze prompt/reference snapshots and create transcription then segmentation tasks with an explicit dependency. | `substar_core/creation/graph.py` | `transcription_request`<br>`segmentation_request` | `task_record` | `task_service` |
 | `creation_projection` | `application` | Combine transcription, segmentation and ProjectStore facts into one UI-safe creation status. | `substar_core/creation/projection.py`<br>`substar_core/job_diagnostics.py` | `task_record`<br>`editor_revision` | `project_creation_projection` | — |
 | `runtime_api` | `api` | Validate canonical task requests and expose create, list, cancel, retry, events and artifacts. | `substar_core/runtime/api.py` | `task_record` | `task_record`<br>`task_event` | `task_service`<br>`handler_registry` |
@@ -244,7 +261,7 @@ flowchart LR
 | `translation_service` | `model_orchestration` | Translate original execution blocks using N|source input and N[-M]|target output (v16-numeric-pipe); both modes share the standard task container. Expand shared translations into original timed slots. Historical Cue syntax is read-compatible only; segmentation uses N|W####[-W####] and calibration uses N|corrected source; their binding and validation semantics remain unchanged. | `substar_core/editor/translation/handler.py`<br>`substar_core/editor/translation/worker.py`<br>`substar_core/editor/translation/runner.py`<br>`substar_core/editor/translation/contextual.py`<br>`substar_core/cue_script.py`<br>`substar_core/editor/translation/result_policy.py`<br>`substar_core/ai_block_cache.py`<br>`scripts/run_translation_worker.py` | `task_record`<br>`editor_revision`<br>`credential_reference`<br>`translation_request`<br>`model_text_exchange` | `task_record`<br>`translation_result`<br>`editor_revision`<br>`model_text_exchange`<br>`editor_candidate` | `task_service`<br>`scheduler`<br>`worker_supervisor`<br>`model_stage_scheduler`<br>`project_store` |
 | `calibration_service` | `model_orchestration` | Ask for number|corrected-source rows (numeric-pipe v2), deterministically align request-local numbers to the immutable token ledger and apply only validated punctuation, casing, terminology, proper-name and ASR corrections. Historical C aliases remain readable. | `substar_core/editor/calibration/handler.py`<br>`substar_core/editor/calibration/worker.py`<br>`substar_core/editor/calibration/service.py`<br>`substar_core/cue_script.py`<br>`substar_core/editor/calibration/contracts.py`<br>`prompts/production/calibration/en.md`<br>`prompts/production/calibration/zh.md`<br>`prompts/production/calibration/ja.md`<br>`prompts/production/calibration/ko.md`<br>`prompts/production/calibration/mixed.md`<br>`scripts/run_calibration_worker.py`<br>`substar_core/editor/http_api.py`<br>`substar_core/editor/calibration/text_track.py` | `task_record`<br>`editor_revision`<br>`credential_reference`<br>`model_text_exchange` | `task_record`<br>`calibration_result`<br>`editor_revision`<br>`model_text_exchange`<br>`editor_candidate` | `task_service`<br>`scheduler`<br>`worker_supervisor`<br>`model_stage_scheduler`<br>`project_store` |
 | `media_service` | `domain_service` | Describe project media, serve bounded waveform windows and detail peaks, detect speech onsets, and generate cached thumbnail previews. | `substar_core/editor/http_api.py`<br>`substar_core/media/playback_proxy.py`<br>`substar_core/media/http_response.py`<br>`substar_core/media/video_encoding.py`<br>`substar_core/media/waveform_cache.py`<br>`substar_core/media/spectrogram.py`<br>`substar_core/editor/maw_detail_peaks.py`<br>`substar_core/editor/maw_timing.py`<br>`substar_core/editor/maw_waveform_api.py`<br>`substar_core/media/thumbnails.py` | `editor_revision` | `media_info`<br>`media_stream` | — |
-| `editor_ui` | `frontend` | Render bounded Cue windows and the scrollable project picker, route audio/video elements through one currentTime playback clock, synchronize Cue/subtitle/waveform state, expose project model selection and failed-task recovery, and submit revision-bound operations including reversible blank replacements. | `web/editor.js`<br>`web/editor_recovery.js`<br>`web/agent_navigation_handoff.js`<br>`web/editor_agent_status.js`<br>`web/editor_cue_link.js`<br>`web/editor_preview_seek.js`<br>`web/editor_target_units.js`<br>`web/editor_cue_selection.js`<br>`web/editor_ass_panel.js`<br>`web/vendor/libass/subtitles-octopus.js`<br>`web/vendor/libass/subtitles-octopus-worker.js`<br>`web/vendor/libass/subtitles-octopus-worker-legacy.js`<br>`web/editor_document.js`<br>`web/editor_document_store.js`<br>`web/editor_operation_queue.js`<br>`web/editor_timeline.js`<br>`web/editor_cue_list_view.js`<br>`web/editor_review_chat.js`<br>`web/editor_external_review.js`<br>`web/system_save_as.js`<br>`web/editor_cue_ordering.js`<br>`web/editor_cue_time_controller.js`<br>`web/editor_waveform_cache.js`<br>`web/translation_layout.js`<br>`web/editor_language.js`<br>`web/editor_experimental.js`<br>`web/editor_multiline_timeline.js`<br>`web/editor_cut_plan_panel.js`<br>`web/editor_cut_timeline.js`<br>`web/editor_maw_ass.js`<br>`web/editor_maw_boot.js`<br>`web/editor_maw_boundary.js`<br>`web/editor_maw_gap_snap.js`<br>`web/editor_maw_menus.js`<br>`web/editor_maw_model.js`<br>`web/editor_maw_native_style.js`<br>`web/editor_maw_paint.js`<br>`web/editor_maw_pcm_paint.js`<br>`web/editor_maw_selection.js`<br>`web/editor_maw_shell.js`<br>`web/editor_maw_timeline.js`<br>`web/editor_maw_waveform_loader.js`<br>`web/editor_speakers.js`<br>`web/editor_thumbnails.js`<br>`web/editor_timeline_tools.js`<br>`web/editor_tool_layout.js`<br>`web/vendor/maw/editor/markers/editor-markers-panel.js`<br>`web/vendor/maw/editor/media/editor-thumbnails.js`<br>`web/vendor/maw/editor/media/waveform.js`<br>`web/vendor/maw/editor/media/waveform/canvas.js`<br>`web/vendor/maw/editor/media/waveform/colors.js`<br>`web/vendor/maw/editor/media/waveform/constants.js`<br>`web/vendor/maw/editor/media/waveform/controls.js`<br>`web/vendor/maw/editor/media/waveform/cue-blocks.js`<br>`web/vendor/maw/editor/media/waveform/cue-commands.js`<br>`web/vendor/maw/editor/media/waveform/cue-drag-update.js`<br>`web/vendor/maw/editor/media/waveform/cue-drag.js`<br>`web/vendor/maw/editor/media/waveform/gap-drag.js`<br>`web/vendor/maw/editor/media/waveform/input.js`<br>`web/vendor/maw/editor/media/waveform/labels.js`<br>`web/vendor/maw/editor/media/waveform/layout.js`<br>`web/vendor/maw/editor/media/waveform/markers.js`<br>`web/vendor/maw/editor/media/waveform/media.js`<br>`web/vendor/maw/editor/media/waveform/payload.js`<br>`web/vendor/maw/editor/media/waveform/playback.js`<br>`web/vendor/maw/editor/media/waveform/pointer.js`<br>`web/vendor/maw/editor/media/waveform/render.js`<br>`web/vendor/maw/editor/media/waveform/scale-controls.js`<br>`web/vendor/maw/editor/media/waveform/scale.js`<br>`web/vendor/maw/editor/media/waveform/settings.js`<br>`web/vendor/maw/editor/media/waveform/thumbnails.js`<br>`web/vendor/maw/editor/media/waveform/timing.js`<br>`web/vendor/maw/editor/media/waveform/visibility.js`<br>`web/vendor/maw/editor/media/waveform/word-blocks.js`<br>`web/vendor/maw/editor/media/waveform/workspace.js`<br>`web/vendor/maw/shared/gap-remove-core.js`<br>`web/vendor/maw/shared/utils/ass-animation.js`<br>`web/vendor/maw/shared/utils/ass-canvas-layout.js`<br>`web/vendor/maw/shared/utils/ass-export.js`<br>`web/vendor/maw/shared/utils/ass-style.js`<br>`web/vendor/maw/shared/utils/data.js`<br>`web/vendor/maw/shared/utils/export-plan.js`<br>`web/vendor/maw/shared/utils/export-workflow.js`<br>`web/vendor/maw/shared/utils/fcp7.js`<br>`web/vendor/maw/shared/utils/fonts.js`<br>`web/vendor/maw/shared/utils/gap-remove.js`<br>`web/vendor/maw/shared/utils/history.js`<br>`web/vendor/maw/shared/utils/lottie.js`<br>`web/vendor/maw/shared/utils/lrc.js`<br>`web/vendor/maw/shared/utils/markers.js`<br>`web/vendor/maw/shared/utils/media-metadata.js`<br>`web/vendor/maw/shared/utils/multi-subtitle.js`<br>`web/vendor/maw/shared/utils/navigation.js`<br>`web/vendor/maw/shared/utils/ograf.js`<br>`web/vendor/maw/shared/utils/platform.js`<br>`web/vendor/maw/shared/utils/preview-geometry.js`<br>`web/vendor/maw/shared/utils/segment-timing.js`<br>`web/vendor/maw/shared/utils/settings.js`<br>`web/vendor/maw/shared/utils/speakers.js`<br>`web/vendor/maw/shared/utils/split-alignment.js`<br>`web/vendor/maw/shared/utils/split-trim.js`<br>`web/vendor/maw/shared/utils/srt.js`<br>`web/vendor/maw/shared/utils/sticker-placement.js`<br>`web/vendor/maw/shared/utils/text-metrics.js`<br>`web/vendor/maw/shared/utils/text-processing.js`<br>`web/vendor/maw/shared/utils/timed-text-core.js`<br>`web/vendor/maw/shared/utils/timed-text-edit.js`<br>`web/vendor/maw/shared/utils/timed-text-plans.js`<br>`web/vendor/maw/shared/utils/timeline.js`<br>`web/vendor/maw/shared/utils/word-split.js`<br>`web/vendor/maw/shared/utils/word-timing.js`<br>`web/editor_maw_gap_render.js`<br>`web/editor_shortcuts.js` | `editor_revision`<br>`task_record`<br>`translation_result`<br>`calibration_result`<br>`media_info`<br>`media_stream`<br>`subtitle_export`<br>`project_task_info` | `editor_operation`<br>`translation_request`<br>`project_task_info` | `editor_api` |
+| `editor_ui` | `frontend` | Render bounded Cue windows and the scrollable project picker, route audio/video elements through one currentTime playback clock, synchronize Cue/subtitle/waveform state, expose project model selection and failed-task recovery, and submit revision-bound operations including reversible blank replacements. | `web/editor.js`<br>`web/editor_recovery.js`<br>`web/agent_navigation_handoff.js`<br>`web/editor_agent_status.js`<br>`web/editor_cue_link.js`<br>`web/editor_preview_seek.js`<br>`web/editor_target_units.js`<br>`web/editor_cue_selection.js`<br>`web/editor_ass_panel.js`<br>`web/vendor/libass/subtitles-octopus.js`<br>`web/vendor/libass/subtitles-octopus-worker.js`<br>`web/vendor/libass/subtitles-octopus-worker-legacy.js`<br>`web/editor_document.js`<br>`web/editor_document_store.js`<br>`web/editor_operation_queue.js`<br>`web/editor_timeline.js`<br>`web/editor_cue_list_view.js`<br>`web/editor_review_chat.js`<br>`web/editor_external_review.js`<br>`web/system_save_as.js`<br>`web/editor_cue_ordering.js`<br>`web/editor_cue_time_controller.js`<br>`web/editor_waveform_cache.js`<br>`web/translation_layout.js`<br>`web/editor_language.js`<br>`web/editor_experimental.js`<br>`web/editor_multiline_timeline.js`<br>`web/editor_cut_plan_panel.js`<br>`web/editor_cut_timeline.js`<br>`web/editor_maw_ass.js`<br>`web/editor_maw_boot.js`<br>`web/editor_maw_boundary.js`<br>`web/editor_maw_gap_snap.js`<br>`web/editor_maw_menus.js`<br>`web/editor_maw_model.js`<br>`web/editor_maw_native_style.js`<br>`web/editor_maw_paint.js`<br>`web/editor_maw_pcm_paint.js`<br>`web/editor_maw_selection.js`<br>`web/editor_maw_shell.js`<br>`web/editor_maw_timeline.js`<br>`web/editor_maw_waveform_loader.js`<br>`web/editor_speakers.js`<br>`web/editor_thumbnails.js`<br>`web/editor_timeline_tools.js`<br>`web/editor_tool_layout.js`<br>`web/vendor/maw/editor/markers/editor-markers-panel.js`<br>`web/vendor/maw/editor/media/editor-thumbnails.js`<br>`web/vendor/maw/editor/media/waveform.js`<br>`web/vendor/maw/editor/media/waveform/canvas.js`<br>`web/vendor/maw/editor/media/waveform/colors.js`<br>`web/vendor/maw/editor/media/waveform/constants.js`<br>`web/vendor/maw/editor/media/waveform/controls.js`<br>`web/vendor/maw/editor/media/waveform/cue-blocks.js`<br>`web/vendor/maw/editor/media/waveform/cue-commands.js`<br>`web/vendor/maw/editor/media/waveform/cue-drag-update.js`<br>`web/vendor/maw/editor/media/waveform/cue-drag.js`<br>`web/vendor/maw/editor/media/waveform/gap-drag.js`<br>`web/vendor/maw/editor/media/waveform/input.js`<br>`web/vendor/maw/editor/media/waveform/labels.js`<br>`web/vendor/maw/editor/media/waveform/layout.js`<br>`web/vendor/maw/editor/media/waveform/markers.js`<br>`web/vendor/maw/editor/media/waveform/media.js`<br>`web/vendor/maw/editor/media/waveform/payload.js`<br>`web/vendor/maw/editor/media/waveform/playback.js`<br>`web/vendor/maw/editor/media/waveform/pointer.js`<br>`web/vendor/maw/editor/media/waveform/render.js`<br>`web/vendor/maw/editor/media/waveform/scale-controls.js`<br>`web/vendor/maw/editor/media/waveform/scale.js`<br>`web/vendor/maw/editor/media/waveform/settings.js`<br>`web/vendor/maw/editor/media/waveform/thumbnails.js`<br>`web/vendor/maw/editor/media/waveform/timing.js`<br>`web/vendor/maw/editor/media/waveform/visibility.js`<br>`web/vendor/maw/editor/media/waveform/word-blocks.js`<br>`web/vendor/maw/editor/media/waveform/workspace.js`<br>`web/vendor/maw/shared/gap-remove-core.js`<br>`web/vendor/maw/shared/utils/ass-animation.js`<br>`web/vendor/maw/shared/utils/ass-canvas-layout.js`<br>`web/vendor/maw/shared/utils/ass-export.js`<br>`web/vendor/maw/shared/utils/ass-style.js`<br>`web/vendor/maw/shared/utils/data.js`<br>`web/vendor/maw/shared/utils/export-plan.js`<br>`web/vendor/maw/shared/utils/export-workflow.js`<br>`web/vendor/maw/shared/utils/fcp7.js`<br>`web/vendor/maw/shared/utils/fonts.js`<br>`web/vendor/maw/shared/utils/gap-remove.js`<br>`web/vendor/maw/shared/utils/history.js`<br>`web/vendor/maw/shared/utils/lottie.js`<br>`web/vendor/maw/shared/utils/lrc.js`<br>`web/vendor/maw/shared/utils/markers.js`<br>`web/vendor/maw/shared/utils/media-metadata.js`<br>`web/vendor/maw/shared/utils/multi-subtitle.js`<br>`web/vendor/maw/shared/utils/navigation.js`<br>`web/vendor/maw/shared/utils/ograf.js`<br>`web/vendor/maw/shared/utils/platform.js`<br>`web/vendor/maw/shared/utils/preview-geometry.js`<br>`web/vendor/maw/shared/utils/segment-timing.js`<br>`web/vendor/maw/shared/utils/settings.js`<br>`web/vendor/maw/shared/utils/speakers.js`<br>`web/vendor/maw/shared/utils/split-alignment.js`<br>`web/vendor/maw/shared/utils/split-trim.js`<br>`web/vendor/maw/shared/utils/srt.js`<br>`web/vendor/maw/shared/utils/sticker-placement.js`<br>`web/vendor/maw/shared/utils/text-metrics.js`<br>`web/vendor/maw/shared/utils/text-processing.js`<br>`web/vendor/maw/shared/utils/timed-text-core.js`<br>`web/vendor/maw/shared/utils/timed-text-edit.js`<br>`web/vendor/maw/shared/utils/timed-text-plans.js`<br>`web/vendor/maw/shared/utils/timeline.js`<br>`web/vendor/maw/shared/utils/word-split.js`<br>`web/vendor/maw/shared/utils/word-timing.js`<br>`web/editor_maw_gap_render.js`<br>`web/editor_shortcuts.js` | `editor_revision`<br>`task_record`<br>`translation_result`<br>`calibration_result`<br>`media_info`<br>`media_stream`<br>`subtitle_export`<br>`project_task_info` | `editor_operation`<br>`translation_request`<br>`project_task_info` | `editor_api`<br>`embedded_agent_ui` |
 | `editor_api_client` | `frontend_connector` | Own editor HTTP request construction, error decoding, project identity and response-to-store handoff. | `web/editor.js`<br>`web/editor_ass_panel.js`<br>`web/editor_document_store.js`<br>`web/editor_operation_queue.js` | `editor_operation`<br>`project_creation_projection` | `editor_revision`<br>`task_record`<br>`translation_request`<br>`translation_result`<br>`calibration_result`<br>`media_info`<br>`media_stream` | `editor_api`<br>`composition_root` |
 | `editor_domain` | `domain` | Define tokens, Cues, groups, timing/order invariants, mode-aware non-mutating validation and pure document operations. | `substar_core/domain/editor_document.py`<br>`substar_core/contracts/editor_document.py`<br>`substar_core/document_operations.py`<br>`substar_core/translation_units.py`<br>`substar_core/editor/domain/cue_ordering.py`<br>`substar_core/editor/domain/cue_timing.py`<br>`substar_core/editor/domain/groups.py`<br>`substar_core/validation.py`<br>`substar_core/cut_timeline.py` | `editor_operation`<br>`segmentation_candidate` | `editor_document` | — |
 | `editor_application` | `application` | Apply revision-bound operations through a repository abstraction and translate domain conflicts into API-safe conflicts. | `substar_core/editor/application/revision_service.py`<br>`substar_core/editor/application/editing_service.py`<br>`substar_core/editor/application/reference_annotations.py`<br>`substar_core/editor/application/text_retiming.py`<br>`substar_core/editor/api/editing_endpoints.py`<br>`substar_core/editor/ports/project_repository.py`<br>`substar_core/editor/infrastructure/sqlite_project_repository.py`<br>`substar_core/editor/application/publication.py`<br>`substar_core/editor/application/reference.py`<br>`scripts/run_reference_match.py`<br>`substar_core/editor/application/selective_restore.py` | `editor_operation`<br>`editor_revision`<br>`editor_candidate` | `editor_revision` | `editor_domain`<br>`project_store` |
@@ -265,7 +282,11 @@ flowchart LR
 | `segmentation_domain` | `domain` | Define chunks, hierarchy, candidate materialization, hard-limit validation and semantic grouping contracts used by the production algorithm. | `substar_core/segmentation/adaptive_chunking.py`<br>`substar_core/segmentation/chunking.py`<br>`substar_core/segmentation/contracts.py`<br>`substar_core/segmentation/document_builder.py`<br>`substar_core/segmentation/hierarchy.py`<br>`substar_core/segmentation/material.py`<br>`substar_core/segmentation/materializer.py`<br>`substar_core/segmentation/optimizer.py`<br>`substar_core/segmentation/semantic_grouping_contract.py`<br>`substar_core/segmentation/validation.py`<br>`substar_core/cue_limits.py`<br>`substar_core/initial_punctuation.py` | `segmentation_material`<br>`semantic_grouping_result` | `segmentation_candidate`<br>`editor_document` | `editor_domain`<br>`reference_manuscript_service` |
 | `translation_domain` | `domain` | Build meaning-unit groups, validate model output and persist translation artifacts used by the translation service. | `substar_core/editor/translation/artifacts.py`<br>`substar_core/editor/translation/contracts.py`<br>`substar_core/editor/translation/grouping.py`<br>`substar_core/semantic_execution.py`<br>`substar_core/translation_atoms.py`<br>`substar_core/translation_context.py`<br>`substar_core/editor/translation/regroup.py` | `editor_revision` | `translation_result` | — |
 | `shared_security_utilities` | `infrastructure` | Provide contained paths, atomic writes, stable normalization and safe command construction for production modules. | `substar_core/security.py`<br>`substar_core/canonicalization.py`<br>`substar_core/checkpoint.py` | — | — | — |
-| `packaging` | `delivery` | Copy the same visible application code, explicit Worker entrypoints, web/prompts/schemas and a fixed Python/FFmpeg runtime into the transparent portable directory. | `scripts/build-windows.ps1`<br>`.github/workflows/preview-windows.yml`<br>`.github/workflows/release-windows.yml`<br>`portable_manifest.json`<br>`requirements-release.txt`<br>`requirements-test.txt`<br>`启动_Substar.cmd`<br>`scripts/windows_launcher.cs` | `release_manifest`<br>`runtime_identity` | `release_manifest` | `launcher_runtime`<br>`composition_root`<br>`transcription_worker`<br>`segmentation_worker`<br>`translation_service` |
+| `packaging` | `delivery` | Copy the same visible application code, explicit Worker entrypoints, web/prompts/schemas and a fixed Python/FFmpeg runtime into the transparent portable directory. Build pinned official DeepSeek Harness SDK/runtime wheels and verify their installed and relocated sdk-minimal startup before publishing an Agent-enabled bundle. | `scripts/build-windows.ps1`<br>`.github/workflows/preview-windows.yml`<br>`.github/workflows/release-windows.yml`<br>`portable_manifest.json`<br>`requirements-release.txt`<br>`requirements-test.txt`<br>`启动_Substar.cmd`<br>`scripts/windows_launcher.cs`<br>`scripts/install_agent_runtime.py`<br>`scripts/verify_agent_runtime.py`<br>`scripts/smoke_agent_integration.py`<br>`.github/actions/build-agent-runtime/action.yml` | `release_manifest`<br>`runtime_identity` | `release_manifest` | `launcher_runtime`<br>`composition_root`<br>`transcription_worker`<br>`segmentation_worker`<br>`translation_service`<br>`embedded_agent_runtime` |
+| `embedded_agent_service` | `application` | Expose project-scoped Agent HTTP commands and snapshots, persist conversations and review cards, resolve the existing DeepSeek provider configuration and coordinate one native SDK turn at a time per project. | `substar_core/agent/service.py`<br>`substar_core/agent/http_api.py` | `embedded_agent_command`<br>`embedded_agent_runtime`<br>`embedded_agent_report`<br>`editor_revision`<br>`settings_snapshot`<br>`credential_reference` | `embedded_agent_projection`<br>`embedded_agent_runtime`<br>`embedded_agent_report` | `embedded_agent_runtime`<br>`editor_api`<br>`settings_service` |
+| `embedded_agent_runtime` | `infrastructure` | Adapt the official Python SDK and sdk-minimal runtime into project-owned sessions with full native tool access, an injected Substar MCP server, durable SDK history and bounded lifecycle cleanup. | `substar_core/agent/harness.py`<br>`substar_core/agent/upstream.json` | `embedded_agent_runtime`<br>`embedded_agent_tool_call` | `embedded_agent_runtime`<br>`embedded_agent_tool_call` | `embedded_agent_tools` |
+| `embedded_agent_tools` | `adapter` | Expose the current project through fifteen dedicated MCP tools for subtitle reading, search, glossary, versioned edits, translation units, cutting, configured AI tasks, task state, editor navigation and structured review delivery. | `substar_core/agent/tools.py`<br>`substar_core/agent/mcp_server.py` | `embedded_agent_tool_call`<br>`editor_revision`<br>`editor_document`<br>`task_record`<br>`glossary_snapshot` | `embedded_agent_tool_call`<br>`editor_operation`<br>`translation_request`<br>`embedded_agent_report` | `editor_api`<br>`task_service` |
+| `embedded_agent_ui` | `frontend` | Render a non-modal draggable and resizable editor Agent window with project-bound conversation requests, cancellation controls and structured review cards whose Cue links locate the existing editor and media view. | `web/agent_client.js`<br>`web/agent_cards.js`<br>`web/agent_window.js`<br>`web/agent_window.css` | `embedded_agent_projection`<br>`embedded_agent_report`<br>`editor_revision` | `embedded_agent_command` | `embedded_agent_service`<br>`editor_ui` |
 
 ## Contract producer/consumer index
 
@@ -273,12 +294,12 @@ flowchart LR
 |---|---|---|---|---|
 | `project_creation_request` | `app.py::create_workbench_split_job` | domain validation | `split_ui` | `composition_root`<br>`glossary_service` |
 | `project_creation_projection` | `substar_core/creation/projection.py::subtitle_creation_projection` | domain validation | `composition_root`<br>`creation_projection`<br>`project_exchange_service` | `split_ui`<br>`task_info_service`<br>`editor_api_client` |
-| `task_record` | `substar_core/runtime/model.py::TaskRecord` | `docs/architecture/target/contracts/task.schema.json` | `creation_graph`<br>`runtime_api`<br>`task_service`<br>`runtime_store`<br>`transcription_finalizer`<br>`segmentation_finalizer`<br>`text_task_service`<br>`translation_service`<br>`calibration_service`<br>`editor_api_client` | `composition_root`<br>`creation_projection`<br>`runtime_api`<br>`task_service`<br>`runtime_store`<br>`handler_registry`<br>`scheduler`<br>`transcription_handler`<br>`segmentation_handler`<br>`text_task_service`<br>`editor_api`<br>`translation_service`<br>`calibration_service`<br>`editor_ui` |
+| `task_record` | `substar_core/runtime/model.py::TaskRecord` | `docs/architecture/target/contracts/task.schema.json` | `creation_graph`<br>`runtime_api`<br>`task_service`<br>`runtime_store`<br>`transcription_finalizer`<br>`segmentation_finalizer`<br>`text_task_service`<br>`translation_service`<br>`calibration_service`<br>`editor_api_client` | `composition_root`<br>`creation_projection`<br>`runtime_api`<br>`task_service`<br>`runtime_store`<br>`handler_registry`<br>`scheduler`<br>`transcription_handler`<br>`segmentation_handler`<br>`text_task_service`<br>`editor_api`<br>`translation_service`<br>`calibration_service`<br>`editor_ui`<br>`embedded_agent_tools` |
 | `task_event` | `substar_core/runtime/store.py::RuntimeStore` | `docs/architecture/target/contracts/task-event.schema.json` | `runtime_api`<br>`task_service`<br>`runtime_store`<br>`scheduler` | `task_service`<br>`runtime_store` |
 | `worker_command` | `substar_core/runtime/worker_protocol.py::WorkerCommand` | `docs/architecture/target/contracts/worker-command.schema.json` | `handler_registry`<br>`scheduler`<br>`worker_protocol`<br>`transcription_handler`<br>`segmentation_handler` | `worker_supervisor`<br>`worker_protocol`<br>`transcription_worker`<br>`segmentation_worker` |
 | `worker_message` | `substar_core/runtime/worker_protocol.py::WorkerMessage` | `docs/architecture/target/contracts/worker-message.schema.json` | `worker_supervisor`<br>`worker_protocol`<br>`transcription_worker`<br>`segmentation_worker` | `handler_registry`<br>`scheduler`<br>`worker_supervisor`<br>`worker_protocol` |
 | `worker_completion` | `substar_core/runtime/supervisor.py::WorkerCompletion` | domain validation | `worker_supervisor` | `handler_registry`<br>`scheduler`<br>`transcription_finalizer`<br>`segmentation_finalizer` |
-| `credential_reference` | `substar_core/credential_store.py` | domain validation | `credential_store`<br>`settings_ui` | `composition_root`<br>`worker_protocol`<br>`credential_store`<br>`transcription_handler`<br>`transcription_worker`<br>`cloud_transcription_pipeline`<br>`qwen_connector`<br>`segmentation_handler`<br>`segmentation_worker`<br>`segmentation_model_connector`<br>`translation_service`<br>`calibration_service`<br>`settings_service`<br>`provider_test_service` |
+| `credential_reference` | `substar_core/credential_store.py` | domain validation | `credential_store`<br>`settings_ui` | `composition_root`<br>`worker_protocol`<br>`credential_store`<br>`transcription_handler`<br>`transcription_worker`<br>`cloud_transcription_pipeline`<br>`qwen_connector`<br>`segmentation_handler`<br>`segmentation_worker`<br>`segmentation_model_connector`<br>`translation_service`<br>`calibration_service`<br>`settings_service`<br>`provider_test_service`<br>`embedded_agent_service` |
 | `transcription_request` | `substar_core/transcription/contracts.py` | `docs/architecture/target/contracts/transcription-request.schema.json` | `composition_root`<br>`glossary_service` | `creation_graph`<br>`transcription_handler`<br>`transcription_worker`<br>`cloud_transcription_pipeline`<br>`qwen_connector`<br>`transcription_finalizer`<br>`recognition_contracts` |
 | `transcription_result` | `substar_core/transcription/handler.py::_validate_worker_result` | `docs/architecture/target/contracts/transcription-result.schema.json` | `transcription_worker`<br>`transcription_finalizer`<br>`recognition_contracts` | `transcription_finalizer` |
 | `provider_submission_audit` | `substar_core/qwen_cloud_asr.py::_submission_audit` | `docs/architecture/target/contracts/provider-submission-audit.schema.json` | `transcription_worker`<br>`cloud_transcription_pipeline`<br>`qwen_connector` | `transcription_finalizer` |
@@ -288,20 +309,20 @@ flowchart LR
 | `semantic_grouping_result` | `scripts/run_semantic_segmentation.py::validate_semantic_grouping_result` | `schemas/semantic-grouping-result.v1.schema.json` | `segmentation_worker`<br>`semantic_segmentation_algorithm`<br>`segmentation_model_connector` | `segmentation_domain` |
 | `segmentation_candidate` | `substar_core/segmentation/contracts.py::validate_segmentation_candidate` | `docs/architecture/target/contracts/segmentation-candidate.schema.json` | `segmentation_worker`<br>`execution_planner`<br>`segmentation_domain` | `segmentation_finalizer`<br>`editor_domain` |
 | `segmentation_result` | `substar_core/segmentation/handler.py::_worker_result` | `docs/architecture/target/contracts/segmentation-result.schema.json` | `segmentation_worker` | `segmentation_finalizer` |
-| `editor_document` | `substar_core/domain/editor_document.py::EditorDocument` | domain validation | `segmentation_worker`<br>`semantic_segmentation_algorithm`<br>`editor_domain`<br>`presentation_service`<br>`segmentation_domain` | `segmentation_finalizer`<br>`project_store` |
-| `editor_revision` | `substar_core/storage/project_store.py::ProjectStore` | domain validation | `segmentation_finalizer`<br>`project_store`<br>`text_task_service`<br>`editor_api`<br>`translation_service`<br>`calibration_service`<br>`editor_api_client`<br>`editor_application`<br>`project_exchange_service` | `composition_root`<br>`creation_projection`<br>`text_task_service`<br>`editor_api`<br>`translation_service`<br>`calibration_service`<br>`media_service`<br>`editor_ui`<br>`editor_application`<br>`reference_manuscript_service`<br>`presentation_service`<br>`export_service`<br>`project_exchange_service`<br>`translation_domain` |
-| `editor_operation` | `substar_core/editor/protocol/editor_protocol.schema.json` | `substar_core/editor/protocol/editor_protocol.schema.json` | `editor_ui`<br>`reference_manuscript_service`<br>`project_exchange_service` | `project_store`<br>`editor_api`<br>`editor_api_client`<br>`editor_domain`<br>`editor_application`<br>`presentation_service` |
-| `translation_request` | `substar_core/editor/http_api.py::TranslationStartRequest` | domain validation | `editor_ui`<br>`editor_api_client` | `editor_api`<br>`translation_service` |
+| `editor_document` | `substar_core/domain/editor_document.py::EditorDocument` | domain validation | `segmentation_worker`<br>`semantic_segmentation_algorithm`<br>`editor_domain`<br>`presentation_service`<br>`segmentation_domain` | `segmentation_finalizer`<br>`project_store`<br>`embedded_agent_tools` |
+| `editor_revision` | `substar_core/storage/project_store.py::ProjectStore` | domain validation | `segmentation_finalizer`<br>`project_store`<br>`text_task_service`<br>`editor_api`<br>`translation_service`<br>`calibration_service`<br>`editor_api_client`<br>`editor_application`<br>`project_exchange_service` | `composition_root`<br>`creation_projection`<br>`text_task_service`<br>`editor_api`<br>`translation_service`<br>`calibration_service`<br>`media_service`<br>`editor_ui`<br>`editor_application`<br>`reference_manuscript_service`<br>`presentation_service`<br>`export_service`<br>`project_exchange_service`<br>`translation_domain`<br>`embedded_agent_service`<br>`embedded_agent_tools`<br>`embedded_agent_ui` |
+| `editor_operation` | `substar_core/editor/protocol/editor_protocol.schema.json` | `substar_core/editor/protocol/editor_protocol.schema.json` | `editor_ui`<br>`reference_manuscript_service`<br>`project_exchange_service`<br>`embedded_agent_tools` | `project_store`<br>`editor_api`<br>`editor_api_client`<br>`editor_domain`<br>`editor_application`<br>`presentation_service` |
+| `translation_request` | `substar_core/editor/http_api.py::TranslationStartRequest` | domain validation | `editor_ui`<br>`editor_api_client`<br>`embedded_agent_tools` | `editor_api`<br>`translation_service` |
 | `translation_result` | `substar_core/editor/translation/contracts.py` | `schemas/translation-result.v2.schema.json` | `editor_api`<br>`translation_service`<br>`editor_api_client`<br>`translation_domain` | `editor_ui` |
 | `calibration_result` | `substar_core/editor/calibration/contracts.py` | `schemas/calibration-result.v2.schema.json` | `editor_api`<br>`calibration_service`<br>`editor_api_client` | `editor_ui` |
 | `media_stream` | `substar_core/editor/http_api.py` | domain validation | `editor_api`<br>`media_service`<br>`editor_api_client` | `editor_ui` |
 | `media_info` | `substar_core/editor/http_api.py` | domain validation | `editor_api`<br>`media_service`<br>`editor_api_client` | `editor_ui` |
-| `settings_snapshot` | `substar_core/config.py` | domain validation | `settings_ui`<br>`settings_service`<br>`provider_test_service`<br>`local_environment_service` | `text_task_service`<br>`task_info_service`<br>`settings_ui`<br>`settings_service`<br>`model_stage_scheduler`<br>`launcher_runtime`<br>`local_environment_service`<br>`web_shell` |
+| `settings_snapshot` | `substar_core/config.py` | domain validation | `settings_ui`<br>`settings_service`<br>`provider_test_service`<br>`local_environment_service` | `text_task_service`<br>`task_info_service`<br>`settings_ui`<br>`settings_service`<br>`model_stage_scheduler`<br>`launcher_runtime`<br>`local_environment_service`<br>`web_shell`<br>`embedded_agent_service` |
 | `provider_test_request` | `substar_core/api_testing.py` | domain validation | `settings_ui` | `provider_test_service` |
 | `model_stage_policy` | `substar_core/stage_settings.py` | domain validation | `settings_ui`<br>`settings_service`<br>`provider_test_service`<br>`model_stage_scheduler` | `model_stage_scheduler` |
 | `production_prompt_component` | `substar_core/prompt_registry.py` | domain validation | `composition_root`<br>`settings_ui`<br>`model_stage_scheduler` | `composition_root`<br>`settings_ui`<br>`model_stage_scheduler` |
 | `model_text_exchange` | `substar_core/cue_script.py` | domain validation | `segmentation_model_connector`<br>`translation_service`<br>`calibration_service`<br>`model_stage_scheduler` | `semantic_segmentation_algorithm`<br>`translation_service`<br>`calibration_service` |
-| `glossary_snapshot` | `substar_core/glossary.py` | domain validation | `glossary_ui`<br>`glossary_service` | `glossary_ui`<br>`glossary_service` |
+| `glossary_snapshot` | `substar_core/glossary.py` | domain validation | `glossary_ui`<br>`glossary_service` | `glossary_ui`<br>`glossary_service`<br>`embedded_agent_tools` |
 | `reference_document` | `substar_core/manuscript_matching.py` | domain validation | `reference_manuscript_service` | `editor_api`<br>`reference_manuscript_service` |
 | `subtitle_export` | `substar_core/export.py` | domain validation | `export_service` | `editor_ui` |
 | `subtitle_project_exchange` | `substar_core/project_exchange.py` | domain validation | `project_exchange_service` | `project_exchange_service` |
@@ -309,6 +330,11 @@ flowchart LR
 | `runtime_identity` | `substar_core/runtime_instance.py` | domain validation | `launcher_runtime` | `settings_ui`<br>`launcher_runtime`<br>`packaging` |
 | `release_manifest` | `portable_manifest.json` | domain validation | `packaging` | `settings_service`<br>`local_environment_service`<br>`packaging` |
 | `editor_candidate` | `substar_core/editor/application/publication.py` | `docs/architecture/target/contracts/editor-candidate.schema.json` | `text_task_service`<br>`translation_service`<br>`calibration_service` | `editor_application` |
+| `embedded_agent_command` | `substar_core/agent/http_api.py::MessageRequest; substar_core/agent/http_api.py::SessionRequest; substar_core/agent/http_api.py::CancelRequest` | domain validation | `embedded_agent_ui` | `embedded_agent_service` |
+| `embedded_agent_projection` | `substar_core/agent/service.py::AgentManager._snapshot` | domain validation | `embedded_agent_service` | `embedded_agent_ui` |
+| `embedded_agent_runtime` | `substar_core/agent/harness.py::HarnessSessionConfig; substar_core/agent/harness.py::HarnessRunResult` | domain validation | `embedded_agent_service`<br>`embedded_agent_runtime` | `embedded_agent_service`<br>`embedded_agent_runtime` |
+| `embedded_agent_tool_call` | `substar_core/agent/mcp_server.py::dispatch` | domain validation | `embedded_agent_runtime`<br>`embedded_agent_tools` | `embedded_agent_runtime`<br>`embedded_agent_tools` |
+| `embedded_agent_report` | `substar_core/agent/http_api.py::ReviewCard; substar_core/agent/http_api.py::RuntimeEventRequest` | domain validation | `embedded_agent_service`<br>`embedded_agent_tools` | `embedded_agent_service`<br>`embedded_agent_ui` |
 
 ## End-to-end flows
 
@@ -392,6 +418,14 @@ Success condition: One exact user-visible backend instance starts from the porta
 
 Tests: `tests/test_visible_backend_policy.py`, `tests/test_packaging_contract.py`, `tests/test_launcher_instance_policy.py`, `tests/test_runtime_http.py`
 
+### Embedded editor Agent work and structured review (`embedded_agent`)
+
+`editor_ui` → `embedded_agent_ui` → `embedded_agent_service` → `embedded_agent_runtime` → `embedded_agent_tools` → `editor_api` → `project_store`
+
+Success condition: One project-bound user command is persisted once, runs through the official SDK and current-project tools, and commits requested edits through existing revision CAS. A review produces a validated kept/all-scope card with stable Cue links; cancellation and recovery preserve completed work and never silently replay uncertain actions.
+
+Tests: `tests/test_embedded_agent_service.py`, `tests/test_agent_harness.py`, `tests/test_agent_tools.py`, `tests/test_agent_mcp.py`, `tests/agent_window.test.js`, `tests/test_agent_distribution.py`
+
 ## Module details
 
 ### Project creation UI (`split_ui`)
@@ -452,7 +486,7 @@ Change impact contracts: `project_creation_request`<br>`project_creation_project
 
 Layer: `api`
 
-Own process startup, router composition, uploads, stable project identity, prompt-component HTTP boundaries and the project-creation facade.
+Own process startup, router composition, uploads, stable project identity, prompt-component HTTP boundaries and the project-creation facade. Mount the embedded Agent router and coordinate its startup, shutdown and update reservation with the application lifecycle.
 
 Code:
 
@@ -471,6 +505,7 @@ Invariants:
 - A project becomes awaiting_edit only after an editor revision is readable
 - Scheduler resource limits are loaded once from the validated settings snapshot at process startup
 - The same code path serves development and portable builds
+- Embedded Agent executions participate in application shutdown and update reservation; router composition does not create another document writer
 
 Failure modes:
 
@@ -483,11 +518,11 @@ Recovery: Reconcile project creation from durable canonical tasks and ProjectSto
 
 Reuses: `uploaded media`<br>`project_id`<br>`successful parent tasks`; restarts: `uncommitted child task`; terminal behavior: Expose the canonical structured error.
 
-Tests: `tests/test_project_creation_api.py`, `tests/test_creation_projection.py`, `tests/test_runtime_http.py`, `tests/test_asr_assist.py`
+Tests: `tests/test_project_creation_api.py`, `tests/test_creation_projection.py`, `tests/test_runtime_http.py`, `tests/test_asr_assist.py`, `tests/test_embedded_agent_service.py`
 
-Change impact modules: `split_ui`<br>`creation_graph`<br>`creation_projection`<br>`runtime_api`<br>`editor_api`
+Change impact modules: `split_ui`<br>`creation_graph`<br>`creation_projection`<br>`runtime_api`<br>`editor_api`<br>`embedded_agent_service`
 
-Change impact contracts: `project_creation_request`<br>`project_creation_projection`<br>`task_record`
+Change impact contracts: `project_creation_request`<br>`project_creation_projection`<br>`task_record`<br>`embedded_agent_command`<br>`embedded_agent_projection`
 
 ### Subtitle creation task graph (`creation_graph`)
 
@@ -1873,6 +1908,7 @@ Invariants:
 - Exports drain all pending edits and pin the saved revision.
 - Project requests and queue callbacks must belong to the current session.
 - Cue DOM is bounded to three pages plus a focused row.
+- The draggable embedded Agent window is a separate non-modal feature; the existing external-review popover remains anchored, read-only and independent
 
 Failure modes:
 
@@ -1885,11 +1921,11 @@ Recovery: Reload the current project revision and operation state; retain no spe
 
 Reuses: `project_id`<br>`viewport selection`; restarts: —; terminal behavior: Show the exact structured API error.
 
-Tests: `tests/editor_cue_selection.test.js`, `tests/test_ass_profiles.py`, `tests/editor_document_contract.test.js`, `tests/editor_auto_snap.test.js`, `tests/editor_cue_list_view.test.js`, `tests/editor_external_review.test.js`, `tests/editor_review_popover_contract.test.js`, `tests/editor_calibration_prompt.test.js`, `tests/editor_empty_replace_contract.test.js`, `tests/editor_space_shortcut.test.js`, `tests/system_save_as.test.js`, `tests/editor_language.test.js`, `tests/editor_media_routing.test.js`, `tests/editor_reference_boundary_ui.test.js`, `tests/editor_tools_hotfix_ui_contract.test.js`, `tests/test_editor_translation_binding.py`, `tests/test_project_exchange.py`, `tests/test_project_llm_selection.py`, `tests/editor_audit_regressions.test.js`, `tests/editor_maw_gap_snap.test.js`, `tests/editor_maw_word_boundary.test.mjs`, `tests/editor_save_safety.test.js`, `tests/editor_history_model.test.js`, `tests/editor_thumbnails.test.js`
+Tests: `tests/editor_cue_selection.test.js`, `tests/test_ass_profiles.py`, `tests/editor_document_contract.test.js`, `tests/editor_auto_snap.test.js`, `tests/editor_cue_list_view.test.js`, `tests/editor_external_review.test.js`, `tests/editor_review_popover_contract.test.js`, `tests/editor_calibration_prompt.test.js`, `tests/editor_empty_replace_contract.test.js`, `tests/editor_space_shortcut.test.js`, `tests/system_save_as.test.js`, `tests/editor_language.test.js`, `tests/editor_media_routing.test.js`, `tests/editor_reference_boundary_ui.test.js`, `tests/editor_tools_hotfix_ui_contract.test.js`, `tests/test_editor_translation_binding.py`, `tests/test_project_exchange.py`, `tests/test_project_llm_selection.py`, `tests/editor_audit_regressions.test.js`, `tests/editor_maw_gap_snap.test.js`, `tests/editor_maw_word_boundary.test.mjs`, `tests/editor_save_safety.test.js`, `tests/editor_history_model.test.js`, `tests/editor_thumbnails.test.js`, `tests/agent_window.test.js`
 
-Change impact modules: `editor_api_client`<br>`editor_api`<br>`task_info_service`<br>`project_store`<br>`task_service`<br>`translation_service`<br>`calibration_service`<br>`media_service`<br>`project_exchange_service`
+Change impact modules: `editor_api_client`<br>`editor_api`<br>`task_info_service`<br>`project_store`<br>`task_service`<br>`translation_service`<br>`calibration_service`<br>`media_service`<br>`project_exchange_service`<br>`embedded_agent_ui`
 
-Change impact contracts: `editor_document`<br>`editor_revision`<br>`editor_operation`<br>`task_record`<br>`translation_request`<br>`media_info`<br>`media_stream`<br>`project_task_info`
+Change impact contracts: `editor_document`<br>`editor_revision`<br>`editor_operation`<br>`task_record`<br>`translation_request`<br>`media_info`<br>`media_stream`<br>`project_task_info`<br>`embedded_agent_command`<br>`embedded_agent_projection`<br>`embedded_agent_report`
 
 ### Editor browser API caller (`editor_api_client`)
 
@@ -2831,7 +2867,7 @@ Change impact contracts: —
 
 Layer: `delivery`
 
-Copy the same visible application code, explicit Worker entrypoints, web/prompts/schemas and a fixed Python/FFmpeg runtime into the transparent portable directory.
+Copy the same visible application code, explicit Worker entrypoints, web/prompts/schemas and a fixed Python/FFmpeg runtime into the transparent portable directory. Build pinned official DeepSeek Harness SDK/runtime wheels and verify their installed and relocated sdk-minimal startup before publishing an Agent-enabled bundle.
 
 Code:
 
@@ -2843,6 +2879,10 @@ Code:
 - `requirements-test.txt`
 - `启动_Substar.cmd`
 - `scripts/windows_launcher.cs`
+- `scripts/install_agent_runtime.py` — `validate_checkout`, `validate_wheel`, `main`
+- `scripts/verify_agent_runtime.py` — `verify_runtime`, `discover_mcp_tools`
+- `scripts/smoke_agent_integration.py` — `run_smoke`
+- `.github/actions/build-agent-runtime/action.yml`
 
 Must not:
 
@@ -2864,6 +2904,10 @@ Invariants:
 - GitHub preview and release execute the same Python and Node contract suites as local validation
 - Release tests use a repository-scoped temporary root
 - Release smoke tests execute transparent contracts
+- Preview and release build the pinned official SDK and matching Windows runtime wheels before copying the application Python runtime; wheel identity, dependency pins and upstream licenses are validated
+- Installed and relocated portable interpreters must initialize the real sdk-minimal runtime with a Unicode/spaced project working directory and discover the real application MCP tools without any model call
+- The isolated Agent integration smoke exercises real SDK/MCP business calls, card persistence and session resume with a local test provider rather than a paid model
+- Agent runtime build provenance records the upstream pin and validated wheels; missing runtime or failed smoke prevents archive publication
 
 Failure modes:
 
@@ -2873,13 +2917,205 @@ Failure modes:
 - Architecture map stale
 - Unexpected top-level file
 - Smoke failure
+- Pinned Agent wheel or native carrier mismatch
+- Agent startup or MCP discovery failure after relocation
 
 Recovery: Fail the build before archive creation; fix source or packaging manifest and rebuild from scratch.
 
 Reuses: `verified dependencies`; restarts: `entire build`; terminal behavior: No release archive is published.
 
-Tests: `tests/test_packaging_contract.py`, `tests/test_runtime_contract_schemas.py`
+Tests: `tests/test_packaging_contract.py`, `tests/test_runtime_contract_schemas.py`, `tests/test_agent_distribution.py`
 
-Change impact modules: `launcher_runtime`<br>`composition_root`<br>`settings_service`<br>`web_shell`<br>`worker_protocol`<br>`transcription_worker`<br>`segmentation_worker`
+Change impact modules: `launcher_runtime`<br>`composition_root`<br>`settings_service`<br>`web_shell`<br>`worker_protocol`<br>`transcription_worker`<br>`segmentation_worker`<br>`embedded_agent_runtime`
 
-Change impact contracts: `release_manifest`<br>`runtime_identity`<br>`worker_command`<br>`worker_message`
+Change impact contracts: `release_manifest`<br>`runtime_identity`<br>`worker_command`<br>`worker_message`<br>`embedded_agent_runtime`<br>`embedded_agent_tool_call`
+
+### Embedded Agent conversation and lifecycle service (`embedded_agent_service`)
+
+Layer: `application`
+
+Expose project-scoped Agent HTTP commands and snapshots, persist conversations and review cards, resolve the existing DeepSeek provider configuration and coordinate one native SDK turn at a time per project.
+
+Code:
+
+- `substar_core/agent/service.py` — `AgentManager`, `Execution`, `AgentManager.start`, `AgentManager.receive_card`, `AgentManager.cancel`, `AgentManager.shutdown`
+- `substar_core/agent/http_api.py` — `MessageRequest`, `ReviewCard`, `RuntimeEventRequest`, `require_local_request`, `require_browser_token`, `runtime_event`
+
+Must not:
+
+- Write subtitle documents or the canonical task database outside their existing APIs
+- Persist or expose model credentials and runtime callback tokens in conversation projections
+- Automatically replay uncertain work after process interruption
+- Accept callbacks for another project, session, turn, revision or content scope
+
+Invariants:
+
+- One project has at most one queued, running or cancelling Agent execution; another project cannot cancel or supply its callbacks
+- A message and its client_request_id receipt are saved before the worker starts; identical requests return the original session rather than invoking the model again
+- Browser mutation requests require the current process capability and local same-origin checks; runtime callbacks require the active session and turn token
+- Review cards use the declared kept/all material projection and the current inspected revision; Cue numbers, timing, source and target text are derived from the document
+- Review intent cannot report success without a persisted valid review card, including an explicit zero-row report; an error finish reason never starts a report-repair model call
+- Cancelling closes the owned adapter even before its first run or between review/report turns, and cleanup still releases execution ownership if persistence or close raises
+- Conversation state is atomically persisted under the project while completed editor revisions remain owned by ProjectStore
+- Application shutdown and update reservation coordinate with active Agent executions
+
+Failure modes:
+
+- Missing pinned runtime or DeepSeek configuration
+- Stale revision, selection or reused request ID
+- Native runtime error or interrupted transport
+- Missing review card or invalid callback identity, scope or Cue reference
+- Conversation write/read failure or cancellation during startup and report repair
+
+Recovery: Preserve accepted messages, cards and completed document edits; mark abandoned active turns interrupted on reload. Close failed or cancelled runtimes, release execution ownership and require an explicit new user command after uncertain work.
+
+Reuses: `project and session identity`<br>`durable conversation receipts`<br>`validated review cards`<br>`completed editor revisions`<br>`SDK session history`; restarts: `an explicitly requested subsequent turn`; terminal behavior: Expose failed, cancelled or interrupted state without fabricating success or silently rerunning edits.
+
+Tests: `tests/test_embedded_agent_service.py`
+
+Change impact modules: `composition_root`<br>`embedded_agent_runtime`<br>`embedded_agent_tools`<br>`embedded_agent_ui`<br>`editor_api`<br>`settings_service`
+
+Change impact contracts: `embedded_agent_command`<br>`embedded_agent_projection`<br>`embedded_agent_runtime`<br>`embedded_agent_report`<br>`editor_revision`
+
+### Pinned native DeepSeek Harness adapter (`embedded_agent_runtime`)
+
+Layer: `infrastructure`
+
+Adapt the official Python SDK and sdk-minimal runtime into project-owned sessions with full native tool access, an injected Substar MCP server, durable SDK history and bounded lifecycle cleanup.
+
+Code:
+
+- `substar_core/agent/harness.py` — `HarnessSessionConfig`, `HarnessRunResult`, `HarnessAdapter`, `runtime_availability`, `HarnessAdapter.start`, `HarnessAdapter.run`, `HarnessAdapter.cancel`, `HarnessAdapter.close`
+- `substar_core/agent/upstream.json`
+
+Must not:
+
+- Reimplement the upstream agent reasoning or native tool loop
+- Share a runtime home or session handle across projects
+- Restart an already cancelled runtime through a stale SDK session
+- Treat an importable Python SDK without its matching executable carrier as available
+
+Invariants:
+
+- The official pinned SDK and matching runtime carrier execute the sdk-minimal profile; full native Shell access is retained without another per-tool approval flow
+- Each conversation has an isolated durable DSH_HOME and the current project directory as its working directory
+- The MCP patch launches the application interpreter and module from the installation root, including Unicode and spaced paths
+- Per-turn context and callback tokens are atomically refreshed outside model-visible prompts before SDK work begins
+- Only normalized assistant, tool and status events reach the service; model and callback credentials are redacted
+- Optional upstream session-log upload is disabled
+- Resume preserves the existing session identity and never silently replaces unreadable history with a new conversation
+- close permanently fences future turns and disposes the dedicated SDK transport and child runtime
+
+Failure modes:
+
+- Missing or mismatched SDK/runtime distribution
+- MCP startup failure
+- Unavailable project working directory
+- Corrupt saved SDK session
+- Concurrent run, transport failure or cancellation race
+
+Recovery: Close the owned runtime on failure or cancellation, retain durable SDK history and let a later explicitly requested turn resume through a new valid adapter. Fail availability when the installed carrier is missing or inconsistent.
+
+Reuses: `pinned SDK/runtime artifacts`<br>`project workspace`<br>`durable SDK session history`; restarts: `the failed runtime process for a later explicit turn`; terminal behavior: Return a cancelled outcome or a redacted runtime error without reviving stale session handles.
+
+Tests: `tests/test_agent_harness.py`
+
+Change impact modules: `embedded_agent_service`<br>`embedded_agent_tools`<br>`packaging`
+
+Change impact contracts: `embedded_agent_runtime`<br>`embedded_agent_tool_call`<br>`release_manifest`
+
+### Project-bound MCP business tool bridge (`embedded_agent_tools`)
+
+Layer: `adapter`
+
+Expose the current project through fifteen dedicated MCP tools for subtitle reading, search, glossary, versioned edits, translation units, cutting, configured AI tasks, task state, editor navigation and structured review delivery.
+
+Code:
+
+- `substar_core/agent/tools.py` — `ToolContext`, `ToolError`, `ProjectToolBridge`, `tool_definitions`, `ProjectToolBridge.call`
+- `substar_core/agent/mcp_server.py` — `dispatch`, `serve`, `main`
+
+Must not:
+
+- Open a parallel ProjectStore or runtime database writer
+- Accept an arbitrary proxy URL or caller-selected replacement project
+- Silently rebase stale edits or report an uncertain request as completed
+- Trust model-authored Cue display numbers, source text or timing in review cards
+
+Invariants:
+
+- Every tools/call reloads the current context file and binds business HTTP requests to its project
+- Subtitle writes reuse the existing Agent API revision CAS, operation validation and receipt transaction; session-scoped request IDs remain stable across retries and process restarts
+- A dry run changes no document and can be committed with the same request ID; failed run-status bookkeeping does not hide an already committed edit
+- Configured program AI calls use fixed existing routes and validate their revision basis; runtime task ownership is checked before query results or cancellation are returned
+- Default editorial reads and reports use kept content; explicit all scope remains available and partial cuts retain the corresponding material text
+- A review report validates actual Cue IDs and the current revision before sending a token-authenticated callback; only its stored card identity and summary return to model context
+- All tool times use original-media seconds and independent translation units preserve their source Cue associations
+- MCP stdout contains only JSON-RPC frames; structured tool errors do not expose private callback context
+
+Failure modes:
+
+- Invalid tool arguments or unknown identifiers
+- Revision or receipt conflict
+- Task belongs to another project
+- Missing or obsolete context and callback token
+- Unavailable local service or uncertain write response
+- Review Cue excluded by the declared scope
+
+Recovery: Return the structured service error; reread changed revisions and inspect task state before retrying. Exact editor retries preserve request IDs and arguments, and review cards are rebuilt from authoritative material before delivery.
+
+Reuses: `existing editor receipts and revision history`<br>`current project context`<br>`registered runtime task identities`; restarts: `an explicitly retried idempotent tool request`; terminal behavior: Reject invalid, stale or cross-project work and never infer completion from a lost response.
+
+Tests: `tests/test_agent_tools.py`, `tests/test_agent_mcp.py`
+
+Change impact modules: `embedded_agent_runtime`<br>`embedded_agent_service`<br>`embedded_agent_ui`<br>`editor_api`<br>`task_service`
+
+Change impact contracts: `embedded_agent_tool_call`<br>`embedded_agent_report`<br>`editor_operation`<br>`editor_revision`<br>`translation_request`<br>`task_record`
+
+### Floating editor Agent conversation and review cards (`embedded_agent_ui`)
+
+Layer: `frontend`
+
+Render a non-modal draggable and resizable editor Agent window with project-bound conversation requests, cancellation controls and structured review cards whose Cue links locate the existing editor and media view.
+
+Code:
+
+- `web/agent_client.js`
+- `web/agent_cards.js`
+- `web/agent_window.js`
+- `web/agent_window.css`
+
+Must not:
+
+- Execute model text as HTML or JavaScript
+- Reuse callbacks, pending requests or cards across project epochs
+- Invent successful backend state or clear unconfirmed submissions as accepted
+- Replace the existing read-only external-review command popover with the floating Agent window
+
+Invariants:
+
+- Submission first drains editor input through the existing saved-document boundary and captures the project, revision and selected stable Cue IDs
+- Project identity and editor epoch fence late responses; switching projects cannot apply a stale conversation callback to the new editor
+- An unconfirmed submission retains its complete body and client_request_id across retry and browser restoration; an accepted user-message receipt reconciles a lost POST response
+- Minimizing or hiding the floating window does not cancel the background turn or block ordinary editor interaction
+- Review cards render text safely, label kept/all scope and old revision results, and navigate by stable Cue ID rather than old display number
+- Synchronizing Agent edits uses the editor revision loader and preserves unsaved user input
+- The floating Agent conversation is independent of the original anchored external-review text-export popover
+
+Failure modes:
+
+- Lost mutation response
+- Stale project or epoch callback
+- Unavailable backend or model runtime
+- Missing Cue after document changes
+- Revision conflict or cancellation still in progress
+
+Recovery: Refresh the project-owned projection, reconcile pending submission receipts and reuse an identical unconfirmed request body when retrying. Retain drafts and show the backend error; load document changes only through existing editor synchronization guards.
+
+Reuses: `per-project draft and pending submission`<br>`persisted window geometry`<br>`durable conversation and review cards`<br>`stable Cue IDs`; restarts: `bounded status polling for the current project`; terminal behavior: Display explicit failure, cancellation or interruption and leave the current subtitle editor usable.
+
+Tests: `tests/agent_window.test.js`
+
+Change impact modules: `editor_ui`<br>`embedded_agent_service`
+
+Change impact contracts: `embedded_agent_command`<br>`embedded_agent_projection`<br>`embedded_agent_report`<br>`editor_revision`

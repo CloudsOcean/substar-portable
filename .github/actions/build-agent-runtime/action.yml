@@ -1,0 +1,53 @@
+name: Build embedded Agent runtime
+description: Build the pinned DeepSeek Harness SDK runtime for the Windows bundle.
+runs:
+  using: composite
+  steps:
+    - name: Read pinned Agent versions
+      id: pin
+      shell: pwsh
+      run: |
+        $pin = Get-Content -LiteralPath 'substar_core/agent/upstream.json' -Raw | ConvertFrom-Json
+        "commit=$($pin.commit)" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+        "node=$($pin.node_version)" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+        "pnpm=$($pin.pnpm_version)" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+        "uv=$($pin.uv_version)" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+    - name: Check out pinned DeepSeek Harness
+      uses: actions/checkout@v4
+      with:
+        repository: deepseek-ai/deepseek-harness
+        ref: ${{ steps.pin.outputs.commit }}
+        path: build/deepseek-harness
+        persist-credentials: false
+    - uses: pnpm/action-setup@v4
+      with:
+        version: ${{ steps.pin.outputs.pnpm }}
+        run_install: false
+    - uses: actions/setup-node@v4
+      with:
+        node-version: ${{ steps.pin.outputs.node }}
+        cache: pnpm
+        cache-dependency-path: build/deepseek-harness/pnpm-lock.yaml
+    - name: Install isolated Agent build tools
+      shell: pwsh
+      run: |
+        $toolsRoot = Join-Path $env:GITHUB_WORKSPACE 'build\agent-build-tools'
+        python -m venv $toolsRoot
+        if ($LASTEXITCODE -ne 0) { throw 'Agent build tools virtual environment creation failed.' }
+        $toolsPython = Join-Path $toolsRoot 'Scripts\python.exe'
+        & $toolsPython -m pip install "uv==${{ steps.pin.outputs.uv }}"
+        if ($LASTEXITCODE -ne 0) { throw 'Pinned uv installation failed.' }
+        $toolsBin = Join-Path $toolsRoot 'bin'
+        New-Item -ItemType Directory -Path $toolsBin -Force | Out-Null
+        Copy-Item -LiteralPath (Join-Path $toolsRoot 'Scripts\uv.exe') -Destination (Join-Path $toolsBin 'uv.exe') -Force
+        $toolsBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+    - name: Enable Windows symlinks
+      shell: pwsh
+      run: |
+        reg add 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock' /t REG_DWORD /f /v AllowDevelopmentWithoutDevLicense /d 1
+        if ($LASTEXITCODE -ne 0) { throw 'Windows symlink support could not be enabled.' }
+    - name: Install embedded Agent runtime
+      shell: pwsh
+      run: |
+        python scripts/install_agent_runtime.py --source build/deepseek-harness
+        if ($LASTEXITCODE -ne 0) { throw 'Embedded DeepSeek Harness runtime installation failed.' }

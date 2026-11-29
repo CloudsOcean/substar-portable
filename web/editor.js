@@ -5,6 +5,7 @@
   const languageLayout = window.SubstarLanguageLayout;
   const externalReview = window.SubstarExternalReview;
   const systemSaveAs = window.SubstarSystemSaveAs;
+  let agentWindow = null;
   const $ = selector => document.querySelector(selector);
   const CUE_PAGE_SIZE = 160;
   let reviewEnabled = false;
@@ -1027,6 +1028,7 @@
       render({deferTimeline:false, preserveCueViewport});
       console.warn("Editor view recovered with a clean render", error);
     }
+    agentWindow?.contextChanged();
   }
 
   function scheduleAuthoritativeResync(message = "编辑已保存，正在同步最新界面") {
@@ -3176,6 +3178,7 @@
     });
     renderPreview();
     renderSelectionActions();
+    agentWindow?.contextChanged();
   }
 
   function selectToken(tokenId, {toggle = false, range = false} = {}) {
@@ -4844,6 +4847,7 @@
     }
     ordinaryError("");
     state.projectId = projectId;
+    agentWindow?.contextChanged();
     syncRecoveryDraftButton();
     state.timelineLayout = localStorage.getItem(`substar.editor.timeline-layout:${projectId}`) === "separated" ? "separated" : "composite";
     $("#timelineLayout").value = state.timelineLayout;
@@ -6018,6 +6022,7 @@
       updateCueGapCoverage(row);
     });
     assPanel?.selectionChanged();
+    agentWindow?.contextChanged();
   }
   function selectCueGroup(id, event) {
     if (suppressCueClick) { suppressCueClick=false; return; }
@@ -6333,6 +6338,7 @@
 
   function canUseEditorShortcut(event, {menuFocused = false} = {}) {
     return state.revision && !$(".command-right-zone").inert && !outputMenu.open &&
+      !event.target.closest?.("#substarAgentWindow") &&
       !event.defaultPrevented && (menuFocused || !editorShortcuts.inInput(event));
   }
 
@@ -6898,6 +6904,33 @@
   initializeCueListView();
   configureMedia("video");
   loadEditorSettings();
+  agentWindow = window.SubstarAgentWindow?.mount({
+    api, withSavedDocument,
+    getContext:() => ({
+      projectId:state.projectId, epoch:projectEpoch, revisionId:state.revision?.revision_id || "",
+      title:(state.revision && state.taskInfo?.display_name) || state.projectId,
+      selectedCueIds:[...new Set([...state.cueSelection.ids, ...selectedReviewCueIds()])]
+    }),
+    getCue:cueId => state.indexes?.cueById?.get(cueId),
+    async navigateCue(cueId, {projectId}) {
+      const epoch = projectEpoch;
+      if (projectId !== state.projectId) throw new Error("工程已切换，请重新选择审阅结果。");
+      return withSavedDocument(async () => {
+        if (projectId !== state.projectId || epoch !== projectEpoch) throw new Error("工程已切换。");
+        const cue = state.indexes?.cueById?.get(cueId);
+        if (!cue) throw new Error("此字幕已移除，请重新审阅当前版本。");
+        const url = window.SubstarCueLink.url(projectId, cue, location.href);
+        if (!navigateCueLink(url)) throw new Error("字幕暂时无法定位，请等待工程载入后重试。");
+        return true;
+      });
+    },
+    async syncLatest(_revisionId, context, {saveFirst = false} = {}) {
+      if (context.projectId !== state.projectId || context.epoch !== projectEpoch) return;
+      if (saveFirst) await flushActiveEditorInput();
+      if (context.projectId !== state.projectId || context.epoch !== projectEpoch) return;
+      await syncIdleRevision();
+    }
+  });
   window.SubstarAgentStatus?.create({
     anchor:$("#refreshDocumentBottom"),getProjectId:()=>state.projectId,getRevisionId:()=>state.revision?.revision_id,
     canSync:()=>!hasUncommittedEditorInput()&&!state.operationQueue?.getState().hasUnsavedChanges&&!state.checkpointPending&&!state.documentWritePending,

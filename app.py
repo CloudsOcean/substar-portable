@@ -192,6 +192,8 @@ MAIN_SPLIT_BRANCH = "A"
 @asynccontextmanager
 async def _application_lifespan(_: FastAPI):
     _claim_backend_instance()
+    from substar_core.agent.service import manager as agent_manager
+    agent_manager.startup()
     try:
         yield
     finally:
@@ -218,6 +220,8 @@ app.include_router(subtitle_api_router)
 app.include_router(task_runtime_router)
 from substar_core.ass_api import router as ass_router
 app.include_router(ass_router)
+from substar_core.agent.http_api import router as embedded_agent_router
+app.include_router(embedded_agent_router)
 
 
 def _claim_backend_instance() -> None:
@@ -325,6 +329,8 @@ def _claim_backend_instance() -> None:
 def _release_backend_instance() -> None:
     global _BACKEND_MUTEX_HANDLE, _OWNS_RUNTIME_RECORD
     try:
+        from substar_core.agent.service import manager as agent_manager
+        agent_manager.shutdown()
         scheduler = getattr(app.state, "task_scheduler", None)
         if scheduler is not None:
             scheduler.shutdown(
@@ -2829,7 +2835,8 @@ def install_app_update(request: Request):
         raise HTTPException(409,detail="请等待识别、翻译或字幕渲染任务完成后更新")
     try:
         from substar_core.editor.output_api import reserve_update
-        with reserve_update():
+        from substar_core.agent.service import manager as agent_manager
+        with agent_manager.reserve_update(), reserve_update():
             prepare_install(startup_port())
     except (ValueError,OSError) as exc:
         raise HTTPException(409,detail=str(exc)) from exc
