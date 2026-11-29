@@ -141,8 +141,10 @@ class HarnessAdapterTest(unittest.TestCase):
         options = self.instances[0].options
         self.assertEqual(options["profile"], "sdk-minimal")
         self.assertNotIn("approval_requests", options)
-        self.assertEqual(options["cwd"], str(self.workspace))
-        self.assertEqual(options["runtime_cwd"], str(self.workspace))
+        # Windows temporary roots may use an 8.3 alias (for example RUNNER~1).
+        # The configuration deliberately passes the resolved absolute path.
+        self.assertEqual(options["cwd"], str(self.workspace.resolve()))
+        self.assertEqual(options["runtime_cwd"], str(self.workspace.resolve()))
         self.assertEqual(options["env"]["DSH_SYSTEM_PROMPT"], "Substar 内置 Agent。")
         patch_path = Path(options["patches"][0])
         patch_data = json.loads(patch_path.read_text(encoding="utf-8"))
@@ -307,7 +309,7 @@ class HarnessAdapterTest(unittest.TestCase):
 
     def test_keyless_start_does_not_create_a_false_resume_marker(self):
         adapter = self.adapter()
-        self.assertEqual(adapter.start(), str(self.workspace))
+        self.assertEqual(adapter.start(), str(self.workspace.resolve()))
         self.assertFalse((Path(self.config.dsh_home) / "substar-session.json").exists())
         self.assertEqual(self.instances[0].prompts, [])
         adapter.run("first prompt")
@@ -424,7 +426,7 @@ class HarnessSdkWireTest(unittest.TestCase):
                 adapter.run("resume")
             records = [json.loads(line) for line in wire.read_text(encoding="utf-8").splitlines()]
             initialize = next(item["params"] for item in records if item["method"] == "initialize")
-            self.assertEqual(initialize["cwd"], str(workspace))
+            self.assertEqual(initialize["cwd"], str(workspace.resolve()))
             self.assertEqual(initialize["maxTokens"], 49152)
             self.assertEqual(initialize["reasoningEffort"], "high")
             self.assertNotIn("approvalRequests", initialize)
