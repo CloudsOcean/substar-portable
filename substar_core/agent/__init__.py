@@ -1,0 +1,1 @@
+"""Embedded Substar agent integration."""

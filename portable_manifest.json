@@ -12,6 +12,13 @@
   "model_assets": [],
   "capabilities": {
     "cloud_only": true,
+    "embedded_agent": {
+      "profile": "sdk-minimal",
+      "full_access": true,
+      "floating_window": true,
+      "structured_review_cards": true,
+      "upstream_pin": "substar_core/agent/upstream.json"
+    },
     "transcription": [
       "qwen_cloud"
     ],

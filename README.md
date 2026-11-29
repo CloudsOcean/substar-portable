@@ -164,6 +164,14 @@ AI 校准不能跨 Cue 合并，也不能借合并操作改写整段句子。
 - 四色说话人标记及自定义名称；
 - 项目版本、自动保存和完成状态。
 
+### 编辑页内置 Agent（开发分支）
+
+编辑页新增可拖动、缩放和最小化的 Agent 浮窗，使用现有 DeepSeek 配置，并通过 Substar Agent API 读取工程、执行编辑和调用现有 AI 任务。Agent 具有运行 Substar 的账户所拥有的完整 Shell、文件和网络访问权限。
+
+“审阅字幕”预设要求返回结构化审阅卡片：由固定的 Substar 组件呈现表格，点击编号可按稳定 Cue ID 跳转。卡片绑定被审阅的工程版本；缺少有效报告会明确报错，不能仅凭模型声称完成就显示成功。
+
+此功能需要匹配的 DeepSeek Harness SDK 和原生 runtime。仅安装原有 Python requirements 不会安装完整 Agent，缺少组件时面板会如实提示。构建及本地开发步骤见 [内置 Agent 说明](docs/architecture/embedded-agent.md)。已经发布的 2.4.1 下载包不包含本开发分支的功能。
+
 ---
 
 ## 模型、任务与失败恢复

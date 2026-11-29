@@ -24,7 +24,13 @@
       "scripts/run_translation_worker.py",
       "scripts/run_calibration_worker.py",
       "scripts/run_text_task_worker.py",
-      "substar_core/model_gateway/**/*.py"
+      "substar_core/model_gateway/**/*.py",
+      "substar_core/agent/upstream.json",
+      "web/agent_window.css",
+      "scripts/install_agent_runtime.py",
+      "scripts/verify_agent_runtime.py",
+      "scripts/smoke_agent_integration.py",
+      ".github/actions/build-agent-runtime/action.yml"
     ],
     "ignored_globs": [
       "substar_core/__init__.py",
@@ -278,6 +284,36 @@
       "authority": "substar_core/editor/application/publication.py",
       "schema": "docs/architecture/target/contracts/editor-candidate.schema.json",
       "description": "Workers write candidates and all required artifacts before publication. Finalizers CAS commit once with a durable project receipt. Cancellation is serialized with publication; startup, finalization errors and retries reconcile lost runtime acknowledgements."
+    },
+    "embedded_agent_command": {
+      "title": "Project-bound embedded Agent command",
+      "authority": "substar_core/agent/http_api.py::MessageRequest; substar_core/agent/http_api.py::SessionRequest; substar_core/agent/http_api.py::CancelRequest",
+      "schema": null,
+      "description": "Loopback and same-origin browser requests carry a process capability token. Message submission binds a client_request_id, current revision, selected stable Cue IDs and chat/review intent to the current project; cancellation identifies the exact owned turn."
+    },
+    "embedded_agent_projection": {
+      "title": "Durable embedded Agent conversation projection",
+      "authority": "substar_core/agent/service.py::AgentManager._snapshot",
+      "schema": null,
+      "description": "substar.embedded-agent.v1 projects project-owned agent_chat/state.json into bounded messages, review cards, availability and the active turn. User messages retain their submission receipt for browser reconciliation; model credentials and runtime callback tokens never enter the public projection."
+    },
+    "embedded_agent_runtime": {
+      "title": "Native SDK session lifecycle and normalized events",
+      "authority": "substar_core/agent/harness.py::HarnessSessionConfig; substar_core/agent/harness.py::HarnessRunResult",
+      "schema": null,
+      "description": "The pinned official Python SDK owns a full-access sdk-minimal runtime, one durable session home and project working directory. Per-turn MCP context, normalized assistant/tool/status events, final response and finish reason cross the adapter boundary; cancellation closes the owned process without restarting stale session handles."
+    },
+    "embedded_agent_tool_call": {
+      "title": "Current-project MCP business tool exchange",
+      "authority": "substar_core/agent/mcp_server.py::dispatch",
+      "schema": null,
+      "description": "Newline-delimited MCP JSON-RPC advertises strict tool argument schemas and returns structured results or errors. Each tools/call reloads the session context file, fixes the service origin and project, and sends edits through existing revision and idempotency APIs rather than opening another document database writer."
+    },
+    "embedded_agent_report": {
+      "title": "Revision-bound structured review card",
+      "authority": "substar_core/agent/http_api.py::ReviewCard; substar_core/agent/http_api.py::RuntimeEventRequest",
+      "schema": null,
+      "description": "A review card declares the inspected revision and kept/all scope, with up to 500 stable Cue findings and high/medium/low/info severity. An active session/turn callback token authenticates delivery; current-revision material supplies authoritative numbers, timing, source and target text before the service assigns identity and persists the card. Empty findings are valid."
     }
   },
   "modules": {
@@ -388,7 +424,7 @@
     "composition_root": {
       "title": "FastAPI composition root and project-creation facade",
       "layer": "api",
-      "role": "Own process startup, router composition, uploads, stable project identity, prompt-component HTTP boundaries and the project-creation facade.",
+      "role": "Own process startup, router composition, uploads, stable project identity, prompt-component HTTP boundaries and the project-creation facade. Mount the embedded Agent router and coordinate its startup, shutdown and update reservation with the application lifecycle.",
       "must_not": [
         "Run provider calls on request threads",
         "Treat a transcription task as an editable project",
@@ -432,13 +468,15 @@
         "runtime_api",
         "editor_api",
         "credential_store",
-        "model_stage_scheduler"
+        "model_stage_scheduler",
+        "embedded_agent_service"
       ],
       "invariants": [
         "project_id and task_id are distinct",
         "A project becomes awaiting_edit only after an editor revision is readable",
         "Scheduler resource limits are loaded once from the validated settings snapshot at process startup",
-        "The same code path serves development and portable builds"
+        "The same code path serves development and portable builds",
+        "Embedded Agent executions participate in application shutdown and update reservation; router composition does not create another document writer"
       ],
       "failure_modes": [
         "Invalid upload",
@@ -462,7 +500,8 @@
         "tests/test_project_creation_api.py",
         "tests/test_creation_projection.py",
         "tests/test_runtime_http.py",
-        "tests/test_asr_assist.py"
+        "tests/test_asr_assist.py",
+        "tests/test_embedded_agent_service.py"
       ],
       "change_impact": {
         "modules": [
@@ -470,12 +509,15 @@
           "creation_graph",
           "creation_projection",
           "runtime_api",
-          "editor_api"
+          "editor_api",
+          "embedded_agent_service"
         ],
         "contracts": [
           "project_creation_request",
           "project_creation_projection",
-          "task_record"
+          "task_record",
+          "embedded_agent_command",
+          "embedded_agent_projection"
         ]
       }
     },
@@ -3360,7 +3402,8 @@
         "project_task_info"
       ],
       "calls": [
-        "editor_api"
+        "editor_api",
+        "embedded_agent_ui"
       ],
       "invariants": [
         "Cue multiselection is independent of token selection and playback-follow state",
@@ -3398,7 +3441,8 @@
         "Conflicting edits stay unsaved until explicitly resolved.",
         "Exports drain all pending edits and pin the saved revision.",
         "Project requests and queue callbacks must belong to the current session.",
-        "Cue DOM is bounded to three pages plus a focused row."
+        "Cue DOM is bounded to three pages plus a focused row.",
+        "The draggable embedded Agent window is a separate non-modal feature; the existing external-review popover remains anchored, read-only and independent"
       ],
       "failure_modes": [
         "Stale response race",
@@ -3439,7 +3483,8 @@
         "tests/editor_maw_word_boundary.test.mjs",
         "tests/editor_save_safety.test.js",
         "tests/editor_history_model.test.js",
-        "tests/editor_thumbnails.test.js"
+        "tests/editor_thumbnails.test.js",
+        "tests/agent_window.test.js"
       ],
       "change_impact": {
         "modules": [
@@ -3451,7 +3496,8 @@
           "translation_service",
           "calibration_service",
           "media_service",
-          "project_exchange_service"
+          "project_exchange_service",
+          "embedded_agent_ui"
         ],
         "contracts": [
           "editor_document",
@@ -3461,7 +3507,10 @@
           "translation_request",
           "media_info",
           "media_stream",
-          "project_task_info"
+          "project_task_info",
+          "embedded_agent_command",
+          "embedded_agent_projection",
+          "embedded_agent_report"
         ]
       }
     },
@@ -5359,7 +5408,7 @@
     "packaging": {
       "title": "Windows portable packaging and release contract",
       "layer": "delivery",
-      "role": "Copy the same visible application code, explicit Worker entrypoints, web/prompts/schemas and a fixed Python/FFmpeg runtime into the transparent portable directory.",
+      "role": "Copy the same visible application code, explicit Worker entrypoints, web/prompts/schemas and a fixed Python/FFmpeg runtime into the transparent portable directory. Build pinned official DeepSeek Harness SDK/runtime wheels and verify their installed and relocated sdk-minimal startup before publishing an Agent-enabled bundle.",
       "must_not": [
         "Bundle user data",
         "Freeze or rewrite product modules",
@@ -5399,6 +5448,31 @@
         {
           "path": "scripts/windows_launcher.cs",
           "symbols": []
+        },
+        {
+          "path": "scripts/install_agent_runtime.py",
+          "symbols": [
+            "validate_checkout",
+            "validate_wheel",
+            "main"
+          ]
+        },
+        {
+          "path": "scripts/verify_agent_runtime.py",
+          "symbols": [
+            "verify_runtime",
+            "discover_mcp_tools"
+          ]
+        },
+        {
+          "path": "scripts/smoke_agent_integration.py",
+          "symbols": [
+            "run_smoke"
+          ]
+        },
+        {
+          "path": ".github/actions/build-agent-runtime/action.yml",
+          "symbols": []
         }
       ],
       "inputs": [
@@ -5413,7 +5487,8 @@
         "composition_root",
         "transcription_worker",
         "segmentation_worker",
-        "translation_service"
+        "translation_service",
+        "embedded_agent_runtime"
       ],
       "invariants": [
         "Development and portable builds execute byte-identical source modules",
@@ -5425,7 +5500,11 @@
         "GitHub builds materialize the ignored Python and FFmpeg runtime before installing test-only dependencies",
         "GitHub preview and release execute the same Python and Node contract suites as local validation",
         "Release tests use a repository-scoped temporary root",
-        "Release smoke tests execute transparent contracts"
+        "Release smoke tests execute transparent contracts",
+        "Preview and release build the pinned official SDK and matching Windows runtime wheels before copying the application Python runtime; wheel identity, dependency pins and upstream licenses are validated",
+        "Installed and relocated portable interpreters must initialize the real sdk-minimal runtime with a Unicode/spaced project working directory and discover the real application MCP tools without any model call",
+        "The isolated Agent integration smoke exercises real SDK/MCP business calls, card persistence and session resume with a local test provider rather than a paid model",
+        "Agent runtime build provenance records the upstream pin and validated wheels; missing runtime or failed smoke prevents archive publication"
       ],
       "failure_modes": [
         "Missing runtime binary",
@@ -5433,7 +5512,9 @@
         "Missing Worker script",
         "Architecture map stale",
         "Unexpected top-level file",
-        "Smoke failure"
+        "Smoke failure",
+        "Pinned Agent wheel or native carrier mismatch",
+        "Agent startup or MCP discovery failure after relocation"
       ],
       "recovery": {
         "strategy": "Fail the build before archive creation; fix source or packaging manifest and rebuild from scratch.",
@@ -5447,7 +5528,8 @@
       },
       "tests": [
         "tests/test_packaging_contract.py",
-        "tests/test_runtime_contract_schemas.py"
+        "tests/test_runtime_contract_schemas.py",
+        "tests/test_agent_distribution.py"
       ],
       "change_impact": {
         "modules": [
@@ -5457,13 +5539,389 @@
           "web_shell",
           "worker_protocol",
           "transcription_worker",
-          "segmentation_worker"
+          "segmentation_worker",
+          "embedded_agent_runtime"
         ],
         "contracts": [
           "release_manifest",
           "runtime_identity",
           "worker_command",
-          "worker_message"
+          "worker_message",
+          "embedded_agent_runtime",
+          "embedded_agent_tool_call"
+        ]
+      }
+    },
+    "embedded_agent_service": {
+      "title": "Embedded Agent conversation and lifecycle service",
+      "layer": "application",
+      "role": "Expose project-scoped Agent HTTP commands and snapshots, persist conversations and review cards, resolve the existing DeepSeek provider configuration and coordinate one native SDK turn at a time per project.",
+      "must_not": [
+        "Write subtitle documents or the canonical task database outside their existing APIs",
+        "Persist or expose model credentials and runtime callback tokens in conversation projections",
+        "Automatically replay uncertain work after process interruption",
+        "Accept callbacks for another project, session, turn, revision or content scope"
+      ],
+      "code": [
+        {
+          "path": "substar_core/agent/service.py",
+          "symbols": [
+            "AgentManager",
+            "Execution",
+            "AgentManager.start",
+            "AgentManager.receive_card",
+            "AgentManager.cancel",
+            "AgentManager.shutdown"
+          ]
+        },
+        {
+          "path": "substar_core/agent/http_api.py",
+          "symbols": [
+            "MessageRequest",
+            "ReviewCard",
+            "RuntimeEventRequest",
+            "require_local_request",
+            "require_browser_token",
+            "runtime_event"
+          ]
+        }
+      ],
+      "inputs": [
+        "embedded_agent_command",
+        "embedded_agent_runtime",
+        "embedded_agent_report",
+        "editor_revision",
+        "settings_snapshot",
+        "credential_reference"
+      ],
+      "outputs": [
+        "embedded_agent_projection",
+        "embedded_agent_runtime",
+        "embedded_agent_report"
+      ],
+      "calls": [
+        "embedded_agent_runtime",
+        "editor_api",
+        "settings_service"
+      ],
+      "invariants": [
+        "One project has at most one queued, running or cancelling Agent execution; another project cannot cancel or supply its callbacks",
+        "A message and its client_request_id receipt are saved before the worker starts; identical requests return the original session rather than invoking the model again",
+        "Browser mutation requests require the current process capability and local same-origin checks; runtime callbacks require the active session and turn token",
+        "Review cards use the declared kept/all material projection and the current inspected revision; Cue numbers, timing, source and target text are derived from the document",
+        "Review intent cannot report success without a persisted valid review card, including an explicit zero-row report; an error finish reason never starts a report-repair model call",
+        "Cancelling closes the owned adapter even before its first run or between review/report turns, and cleanup still releases execution ownership if persistence or close raises",
+        "Conversation state is atomically persisted under the project while completed editor revisions remain owned by ProjectStore",
+        "Application shutdown and update reservation coordinate with active Agent executions"
+      ],
+      "failure_modes": [
+        "Missing pinned runtime or DeepSeek configuration",
+        "Stale revision, selection or reused request ID",
+        "Native runtime error or interrupted transport",
+        "Missing review card or invalid callback identity, scope or Cue reference",
+        "Conversation write/read failure or cancellation during startup and report repair"
+      ],
+      "recovery": {
+        "strategy": "Preserve accepted messages, cards and completed document edits; mark abandoned active turns interrupted on reload. Close failed or cancelled runtimes, release execution ownership and require an explicit new user command after uncertain work.",
+        "reuses": [
+          "project and session identity",
+          "durable conversation receipts",
+          "validated review cards",
+          "completed editor revisions",
+          "SDK session history"
+        ],
+        "restarts": [
+          "an explicitly requested subsequent turn"
+        ],
+        "terminal": "Expose failed, cancelled or interrupted state without fabricating success or silently rerunning edits."
+      },
+      "tests": [
+        "tests/test_embedded_agent_service.py"
+      ],
+      "change_impact": {
+        "modules": [
+          "composition_root",
+          "embedded_agent_runtime",
+          "embedded_agent_tools",
+          "embedded_agent_ui",
+          "editor_api",
+          "settings_service"
+        ],
+        "contracts": [
+          "embedded_agent_command",
+          "embedded_agent_projection",
+          "embedded_agent_runtime",
+          "embedded_agent_report",
+          "editor_revision"
+        ]
+      }
+    },
+    "embedded_agent_runtime": {
+      "title": "Pinned native DeepSeek Harness adapter",
+      "layer": "infrastructure",
+      "role": "Adapt the official Python SDK and sdk-minimal runtime into project-owned sessions with full native tool access, an injected Substar MCP server, durable SDK history and bounded lifecycle cleanup.",
+      "must_not": [
+        "Reimplement the upstream agent reasoning or native tool loop",
+        "Share a runtime home or session handle across projects",
+        "Restart an already cancelled runtime through a stale SDK session",
+        "Treat an importable Python SDK without its matching executable carrier as available"
+      ],
+      "code": [
+        {
+          "path": "substar_core/agent/harness.py",
+          "symbols": [
+            "HarnessSessionConfig",
+            "HarnessRunResult",
+            "HarnessAdapter",
+            "runtime_availability",
+            "HarnessAdapter.start",
+            "HarnessAdapter.run",
+            "HarnessAdapter.cancel",
+            "HarnessAdapter.close"
+          ]
+        },
+        {
+          "path": "substar_core/agent/upstream.json",
+          "symbols": []
+        }
+      ],
+      "inputs": [
+        "embedded_agent_runtime",
+        "embedded_agent_tool_call"
+      ],
+      "outputs": [
+        "embedded_agent_runtime",
+        "embedded_agent_tool_call"
+      ],
+      "calls": [
+        "embedded_agent_tools"
+      ],
+      "invariants": [
+        "The official pinned SDK and matching runtime carrier execute the sdk-minimal profile; full native Shell access is retained without another per-tool approval flow",
+        "Each conversation has an isolated durable DSH_HOME and the current project directory as its working directory",
+        "The MCP patch launches the application interpreter and module from the installation root, including Unicode and spaced paths",
+        "Per-turn context and callback tokens are atomically refreshed outside model-visible prompts before SDK work begins",
+        "Only normalized assistant, tool and status events reach the service; model and callback credentials are redacted",
+        "Optional upstream session-log upload is disabled",
+        "Resume preserves the existing session identity and never silently replaces unreadable history with a new conversation",
+        "close permanently fences future turns and disposes the dedicated SDK transport and child runtime"
+      ],
+      "failure_modes": [
+        "Missing or mismatched SDK/runtime distribution",
+        "MCP startup failure",
+        "Unavailable project working directory",
+        "Corrupt saved SDK session",
+        "Concurrent run, transport failure or cancellation race"
+      ],
+      "recovery": {
+        "strategy": "Close the owned runtime on failure or cancellation, retain durable SDK history and let a later explicitly requested turn resume through a new valid adapter. Fail availability when the installed carrier is missing or inconsistent.",
+        "reuses": [
+          "pinned SDK/runtime artifacts",
+          "project workspace",
+          "durable SDK session history"
+        ],
+        "restarts": [
+          "the failed runtime process for a later explicit turn"
+        ],
+        "terminal": "Return a cancelled outcome or a redacted runtime error without reviving stale session handles."
+      },
+      "tests": [
+        "tests/test_agent_harness.py"
+      ],
+      "change_impact": {
+        "modules": [
+          "embedded_agent_service",
+          "embedded_agent_tools",
+          "packaging"
+        ],
+        "contracts": [
+          "embedded_agent_runtime",
+          "embedded_agent_tool_call",
+          "release_manifest"
+        ]
+      }
+    },
+    "embedded_agent_tools": {
+      "title": "Project-bound MCP business tool bridge",
+      "layer": "adapter",
+      "role": "Expose the current project through fifteen dedicated MCP tools for subtitle reading, search, glossary, versioned edits, translation units, cutting, configured AI tasks, task state, editor navigation and structured review delivery.",
+      "must_not": [
+        "Open a parallel ProjectStore or runtime database writer",
+        "Accept an arbitrary proxy URL or caller-selected replacement project",
+        "Silently rebase stale edits or report an uncertain request as completed",
+        "Trust model-authored Cue display numbers, source text or timing in review cards"
+      ],
+      "code": [
+        {
+          "path": "substar_core/agent/tools.py",
+          "symbols": [
+            "ToolContext",
+            "ToolError",
+            "ProjectToolBridge",
+            "tool_definitions",
+            "ProjectToolBridge.call"
+          ]
+        },
+        {
+          "path": "substar_core/agent/mcp_server.py",
+          "symbols": [
+            "dispatch",
+            "serve",
+            "main"
+          ]
+        }
+      ],
+      "inputs": [
+        "embedded_agent_tool_call",
+        "editor_revision",
+        "editor_document",
+        "task_record",
+        "glossary_snapshot"
+      ],
+      "outputs": [
+        "embedded_agent_tool_call",
+        "editor_operation",
+        "translation_request",
+        "embedded_agent_report"
+      ],
+      "calls": [
+        "editor_api",
+        "task_service"
+      ],
+      "invariants": [
+        "Every tools/call reloads the current context file and binds business HTTP requests to its project",
+        "Subtitle writes reuse the existing Agent API revision CAS, operation validation and receipt transaction; session-scoped request IDs remain stable across retries and process restarts",
+        "A dry run changes no document and can be committed with the same request ID; failed run-status bookkeeping does not hide an already committed edit",
+        "Configured program AI calls use fixed existing routes and validate their revision basis; runtime task ownership is checked before query results or cancellation are returned",
+        "Default editorial reads and reports use kept content; explicit all scope remains available and partial cuts retain the corresponding material text",
+        "A review report validates actual Cue IDs and the current revision before sending a token-authenticated callback; only its stored card identity and summary return to model context",
+        "All tool times use original-media seconds and independent translation units preserve their source Cue associations",
+        "MCP stdout contains only JSON-RPC frames; structured tool errors do not expose private callback context"
+      ],
+      "failure_modes": [
+        "Invalid tool arguments or unknown identifiers",
+        "Revision or receipt conflict",
+        "Task belongs to another project",
+        "Missing or obsolete context and callback token",
+        "Unavailable local service or uncertain write response",
+        "Review Cue excluded by the declared scope"
+      ],
+      "recovery": {
+        "strategy": "Return the structured service error; reread changed revisions and inspect task state before retrying. Exact editor retries preserve request IDs and arguments, and review cards are rebuilt from authoritative material before delivery.",
+        "reuses": [
+          "existing editor receipts and revision history",
+          "current project context",
+          "registered runtime task identities"
+        ],
+        "restarts": [
+          "an explicitly retried idempotent tool request"
+        ],
+        "terminal": "Reject invalid, stale or cross-project work and never infer completion from a lost response."
+      },
+      "tests": [
+        "tests/test_agent_tools.py",
+        "tests/test_agent_mcp.py"
+      ],
+      "change_impact": {
+        "modules": [
+          "embedded_agent_runtime",
+          "embedded_agent_service",
+          "embedded_agent_ui",
+          "editor_api",
+          "task_service"
+        ],
+        "contracts": [
+          "embedded_agent_tool_call",
+          "embedded_agent_report",
+          "editor_operation",
+          "editor_revision",
+          "translation_request",
+          "task_record"
+        ]
+      }
+    },
+    "embedded_agent_ui": {
+      "title": "Floating editor Agent conversation and review cards",
+      "layer": "frontend",
+      "role": "Render a non-modal draggable and resizable editor Agent window with project-bound conversation requests, cancellation controls and structured review cards whose Cue links locate the existing editor and media view.",
+      "must_not": [
+        "Execute model text as HTML or JavaScript",
+        "Reuse callbacks, pending requests or cards across project epochs",
+        "Invent successful backend state or clear unconfirmed submissions as accepted",
+        "Replace the existing read-only external-review command popover with the floating Agent window"
+      ],
+      "code": [
+        {
+          "path": "web/agent_client.js",
+          "symbols": []
+        },
+        {
+          "path": "web/agent_cards.js",
+          "symbols": []
+        },
+        {
+          "path": "web/agent_window.js",
+          "symbols": []
+        },
+        {
+          "path": "web/agent_window.css",
+          "symbols": []
+        }
+      ],
+      "inputs": [
+        "embedded_agent_projection",
+        "embedded_agent_report",
+        "editor_revision"
+      ],
+      "outputs": [
+        "embedded_agent_command"
+      ],
+      "calls": [
+        "embedded_agent_service",
+        "editor_ui"
+      ],
+      "invariants": [
+        "Submission first drains editor input through the existing saved-document boundary and captures the project, revision and selected stable Cue IDs",
+        "Project identity and editor epoch fence late responses; switching projects cannot apply a stale conversation callback to the new editor",
+        "An unconfirmed submission retains its complete body and client_request_id across retry and browser restoration; an accepted user-message receipt reconciles a lost POST response",
+        "Minimizing or hiding the floating window does not cancel the background turn or block ordinary editor interaction",
+        "Review cards render text safely, label kept/all scope and old revision results, and navigate by stable Cue ID rather than old display number",
+        "Synchronizing Agent edits uses the editor revision loader and preserves unsaved user input",
+        "The floating Agent conversation is independent of the original anchored external-review text-export popover"
+      ],
+      "failure_modes": [
+        "Lost mutation response",
+        "Stale project or epoch callback",
+        "Unavailable backend or model runtime",
+        "Missing Cue after document changes",
+        "Revision conflict or cancellation still in progress"
+      ],
+      "recovery": {
+        "strategy": "Refresh the project-owned projection, reconcile pending submission receipts and reuse an identical unconfirmed request body when retrying. Retain drafts and show the backend error; load document changes only through existing editor synchronization guards.",
+        "reuses": [
+          "per-project draft and pending submission",
+          "persisted window geometry",
+          "durable conversation and review cards",
+          "stable Cue IDs"
+        ],
+        "restarts": [
+          "bounded status polling for the current project"
+        ],
+        "terminal": "Display explicit failure, cancellation or interruption and leave the current subtitle editor usable."
+      },
+      "tests": [
+        "tests/agent_window.test.js"
+      ],
+      "change_impact": {
+        "modules": [
+          "editor_ui",
+          "embedded_agent_service"
+        ],
+        "contracts": [
+          "embedded_agent_command",
+          "embedded_agent_projection",
+          "embedded_agent_report",
+          "editor_revision"
         ]
       }
     }
@@ -5653,6 +6111,27 @@
         "tests/test_packaging_contract.py",
         "tests/test_launcher_instance_policy.py",
         "tests/test_runtime_http.py"
+      ]
+    },
+    "embedded_agent": {
+      "title": "Embedded editor Agent work and structured review",
+      "modules": [
+        "editor_ui",
+        "embedded_agent_ui",
+        "embedded_agent_service",
+        "embedded_agent_runtime",
+        "embedded_agent_tools",
+        "editor_api",
+        "project_store"
+      ],
+      "success": "One project-bound user command is persisted once, runs through the official SDK and current-project tools, and commits requested edits through existing revision CAS. A review produces a validated kept/all-scope card with stable Cue links; cancellation and recovery preserve completed work and never silently replay uncertain actions.",
+      "tests": [
+        "tests/test_embedded_agent_service.py",
+        "tests/test_agent_harness.py",
+        "tests/test_agent_tools.py",
+        "tests/test_agent_mcp.py",
+        "tests/agent_window.test.js",
+        "tests/test_agent_distribution.py"
       ]
     }
   }
