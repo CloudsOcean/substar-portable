@@ -81,6 +81,9 @@ class FakeSession:
         runtime.start()
         if runtime.closed.is_set():
             raise RuntimeError("transport closed")
+        history = Path(runtime.options["dsh_home"]) / "sessions" / self.id / "v1.jsonl"
+        history.parent.mkdir(parents=True, exist_ok=True)
+        history.write_text("{}\n", encoding="utf-8")
         runtime.prompts.append(prompt)
         on_notification(SimpleNamespace(method="session.event", payload={
             "sessionId": self.id,
@@ -148,9 +151,9 @@ class HarnessAdapterTest(unittest.TestCase):
         self.assertEqual(options["env"]["DSH_SYSTEM_PROMPT"], "Substar 内置 Agent。")
         patch_path = Path(options["patches"][0])
         patch_data = json.loads(patch_path.read_text(encoding="utf-8"))
-        self.assertEqual(patch_data[0], {"id": "session-log-deepseek", "config": {"enabled": False}})
-        self.assertEqual(patch_data[1], {"id": "plugin-package-inventory-deepseek", "config": {"enabled": False}})
-        mcp = patch_data[2]["insert"][0]["config"]
+        self.assertEqual(options["base_url"], "https://api.deepseek.com/anthropic")
+        self.assertEqual(patch_data[0], {"id": "plugin-package-inventory-deepseek", "config": {"enabled": False}})
+        mcp = patch_data[1]["insert"][0]["config"]
         self.assertEqual(mcp["args"], ["-m", "substar_core.agent.mcp_server"])
         self.assertEqual(mcp["command"], sys.executable)
         self.assertTrue(mcp["failOnStartupError"])
@@ -423,6 +426,9 @@ class HarnessSdkWireTest(unittest.TestCase):
                     self.assertTrue(adapter.cancel())
                     self.assertEqual(future.result(timeout=3).finish_reason, "cancelled")
                 self.assertIsNone(runtimes[0].client._proc)
+                history = config.dsh_home / "sessions" / config.session_id / "v1.jsonl"
+                history.parent.mkdir(parents=True)
+                history.write_text("{}\n", encoding="utf-8")
                 adapter.run("resume")
             records = [json.loads(line) for line in wire.read_text(encoding="utf-8").splitlines()]
             initialize = next(item["params"] for item in records if item["method"] == "initialize")

@@ -192,10 +192,12 @@
       lastSnapshot = snapshot;
       const context = snapshot.context, key = win.SubstarAgentClient.identity(context);
       if (key !== contextKey) {
-        if (lastProject) drafts.set(lastProject, input.value);
+        if (lastProject) drafts.set(lastProject, {message:input.value, intent:input.dataset.intent});
         contextKey = key; lastProject = context.projectId || "";
-        input.value = drafts.get(lastProject) || snapshot.pendingSubmission?.message || "";
-        input.dataset.intent = snapshot.pendingSubmission?.intent || "chat";
+        const draft = drafts.get(lastProject);
+        const composer = draft?.message ? draft : snapshot.pendingSubmission;
+        input.value = composer?.message || "";
+        input.dataset.intent = composer?.intent || "chat";
         localError = ""; lastSession = "";
         messageNodes.clear(); cardNodes.clear(); messages.replaceChildren(); cards.replaceChildren();
       }
@@ -264,9 +266,9 @@
     const client = win.SubstarAgentClient.create({api:hooks.api, getContext:hooks.getContext, pendingStorage,
       withSavedDocument:hooks.withSavedDocument, onChange:render, onRevision:hooks.syncLatest,
       onAccepted({projectId, message}) {
-        if (drafts.get(projectId)?.trim() === message) drafts.set(projectId, "");
+        if (drafts.get(projectId)?.message.trim() === message) drafts.delete(projectId);
         if (hooks.getContext().projectId !== projectId) return;
-        if (input.value.trim() === message) input.value = "";
+        if (input.value.trim() === message) { input.value = ""; input.dataset.intent = "chat"; }
         localError = "";
       }});
     async function submit(message, intent = "chat", fromComposer = false) {
@@ -275,7 +277,7 @@
       try {
         const accepted = await client.send(message, {intent});
         if (accepted && fromComposer && key === win.SubstarAgentClient.identity(hooks.getContext()) && input.value === original) {
-          input.value = ""; drafts.set(hooks.getContext().projectId, "");
+          input.value = ""; input.dataset.intent = "chat"; drafts.delete(hooks.getContext().projectId);
         }
       } catch (error) { if (key === win.SubstarAgentClient.identity(hooks.getContext())) localError = error.message; }
       render(client.getState());
@@ -316,7 +318,7 @@
     review.addEventListener("click", () => void submit("请审阅当前选择的字幕；没有选择时审阅整个工程。检查原文、译文、时序和可读性，保留现有字幕，以可定位的审阅表格列出问题与建议。", "review"));
     timing.addEventListener("click", () => { input.value = "请检查当前选择的字幕（没有选择时检查整个工程）的时间范围、重叠、阅读速度和停顿，先用审阅表格列出问题与建议。"; input.dataset.intent = "review"; input.focus(); render(client.getState()); });
     polish.addEventListener("click", () => { input.value = "请润色当前选择的字幕译文（没有选择时处理整个工程），保留原意、术语和时间安排，并说明实际修改的内容。"; input.dataset.intent = "chat"; input.focus(); render(client.getState()); });
-    input.addEventListener("input", () => { input.dataset.intent = "chat"; drafts.set(hooks.getContext().projectId || "", input.value); render(client.getState()); });
+    input.addEventListener("input", () => { if (!input.value.trim()) input.dataset.intent = "chat"; render(client.getState()); });
     form.addEventListener("submit", event => { event.preventDefault(); if (!send.disabled) void submit(input.value, input.dataset.intent || "chat", true); });
     input.addEventListener("keydown", event => {
       if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing && event.keyCode !== 229) {

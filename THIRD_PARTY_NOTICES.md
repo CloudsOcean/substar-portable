@@ -18,3 +18,5 @@ Windows 包在 runtime/ffmpeg/bin 中提供 FFmpeg 9.0.2 和同一构建的 ffpr
 编辑页内置 Agent 使用官方 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的 `sdk-minimal` profile，固定源码提交 `841f76d3c51966375ebed9b25512ebce4ac02079`，仓库版本 `0.2.3-alpha.3`，Python SDK/runtime 版本 `0.2.3a3`。
 
 上游采用 MIT License，Copyright (c) 2026 DeepSeek。SDK 和 runtime wheel 均包含 `dist-info/licenses/LICENSE`；runtime wheel 同时包含上游 `THIRD_PARTY_NOTICES.md`。Windows 构建从固定的官方源码生成并验证这两个 wheel 后再随 Python 运行时分发，不包含模型权重。
+
+Windows Agent includes Koffi 3.1.1 (MIT). The native addon license is bundled at substar_core/agent/KOFFI-LICENSE.txt.

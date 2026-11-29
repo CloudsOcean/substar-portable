@@ -231,6 +231,8 @@ def guide():
     path = Path(__file__).resolve().parents[2] / "docs" / "agent-api.md"
     if not path.is_file():
         path = Path(__file__).resolve().parents[2] / "docs" / "architecture" / "agent-api.md"
+    if not path.is_file():
+        path = Path(__file__).resolve().parents[2] / "SKILL.md"
     return path.read_text(encoding="utf-8")
 
 

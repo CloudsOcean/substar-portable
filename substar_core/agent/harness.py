@@ -230,9 +230,6 @@ class HarnessAdapter:
         # JSON is valid YAML. This avoids another parser dependency and safely
         # quotes Windows paths, spaces, non-ASCII names and embedded prompts.
         self._private_json(self._patch_path, [
-            # Upstream Config.enabled is a volatile boolean, defaulting to true.
-            # Do not attach the entire durable log to model requests.
-            {"id": "session-log-deepseek", "config": {"enabled": False}},
             {"id": "plugin-package-inventory-deepseek", "config": {"enabled": False}},
             {"insert": [{
                 "id": "substar-agent-tools", "name": "@deepseek-ai/dsh-mcp-client",
@@ -255,15 +252,22 @@ class HarnessAdapter:
 
     def _options(self) -> dict[str, Any]:
         cfg = self.config
+        runtime_env = {"DSH_SYSTEM_PROMPT": cfg.system_prompt, "PYTHONUTF8": "1",
+                       "DSH_TELEMETRY_DISABLED": "1"}
+        if os.name == "nt":
+            preload = Path(__file__).with_name("windows_native.cjs").resolve().as_posix()
+            runtime_env["NODE_OPTIONS"] = (os.environ.get("NODE_OPTIONS", "") + f' --require="{preload}"').strip()
+        base_url = cfg.base_url.rstrip("/")
+        if base_url in {"https://api.deepseek.com", "https://api.deepseek.com/v1"}:
+            base_url = "https://api.deepseek.com/anthropic"
         return {
             "profile": "sdk-minimal", "provider": "deepseek-official",
             "model": cfg.model, "reasoning_effort": cfg.reasoning_effort,
             "max_tokens": cfg.max_tokens,
             "cwd": str(cfg.workspace), "runtime_cwd": str(cfg.workspace),
             "dsh_home": str(cfg.dsh_home), "patches": (str(self._patch_path),),
-            "base_url": cfg.base_url, "api_key": cfg.api_key,
-            "env": {"DSH_SYSTEM_PROMPT": cfg.system_prompt, "PYTHONUTF8": "1",
-                    "DSH_TELEMETRY_DISABLED": "1"},
+            "base_url": base_url, "api_key": cfg.api_key,
+            "env": runtime_env,
             "initialize_timeout_seconds": cfg.initialize_timeout_seconds,
             "request_timeout_seconds": cfg.request_timeout_seconds,
             "shutdown_timeout_seconds": cfg.shutdown_timeout_seconds,
@@ -277,7 +281,6 @@ class HarnessAdapter:
                     raise ValueError("session identity mismatch")
             except (KeyError, TypeError, ValueError, OSError) as exc:
                 raise HarnessError("Agent 会话标记损坏或不属于当前工程；请新建会话。") from exc
-            return True
         # If the application exited between runtime persistence and our marker,
         # the dedicated home still identifies existing history. Only the SDK
         # reads/validates it; never silently replace an unreadable saved session.
@@ -303,10 +306,6 @@ class HarnessAdapter:
             session = runtime.resume_session(self.config.session_id)
         else:
             session = runtime.start_session(self.config.session_id)
-            # start_session only creates a Python handle. This RPC validates its
-            # working directory without making a model call. Empty sessions may
-            # remain in memory until their first visible event is persisted.
-            session.get_working_directory()
         with self._lifecycle_lock:
             if self._cancelled.is_set() or self._runtime is not runtime:
                 raise _Cancelled()
